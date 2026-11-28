@@ -51,7 +51,13 @@ On a computer with a touchscreen the same controls appear when you touch the scr
 
 ### Graphics setting
 
-The pause screen has a **Graphics** button. **High** loads 10 chunks (160 blocks) around you with anti-aliasing, grass and flowers, and every lantern light. **Phone** loads 5 chunks, turns off anti-aliasing and plant tufts, draws the 3D view at 80% resolution, uses one nearby lantern light and only nearby shadows. Phones start on Phone, computers on High, and the choice is remembered.
+The pause screen has a **Graphics** button that steps through the levels:
+
+- **Ultra** (computers): everything in High, plus four-split soft sun shadows out to 150 blocks, screen-space ambient occlusion and light shafts through a thin volumetric haze. Needs the Forward+ renderer, which the game uses on Windows, macOS and Linux.
+- **High** (computers and web browsers): the world is lit by the real sun or moon with shadows (two splits, 80 blocks), soft light that wraps around corners, bloom on the sun, glowing blocks and water glints, filmic tone mapping and a light colour grade, and water with see-through shallows, refraction and foam. Loads 10 chunks (160 blocks) around you with anti-aliasing, grass and flowers, and every lantern light.
+- **Phone**: no shadows or post effects (the world works out its own light from what is baked into each block), loads 5 chunks, no anti-aliasing or plant tufts, the 3D view at 80% resolution, one nearby lantern light and only nearby blob shadows.
+
+Phones start on Phone, browsers on High, and computers on the best level they can draw. The choice is remembered.
 
 ### Build the APK
 
@@ -149,7 +155,15 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 
 **Compass and icons.** A compass strip at the top of the screen shows which way you face, with a white marker for camp and a gold marker for your tracked quest's next stop. In the hotbar, inventory and crafting list, blocks and block items are 3D pictures rendered from their real models (a lantern looks like a lantern, a workbench like a workbench), and tools and materials are pixel-art sprites.
 
-**How things look.** Every block has a painted 16 by 16 pixel texture: grass with a green fringe over dirt, stone with cracks, bark and tree rings, planks, bricks, thatch, ores with coloured flecks (Sunstone's glow), snowy and dry grass, Loomwright stone and more. Lanterns, chests, workbenches, spring pads, flags, the riddle tablet, cacti and the Sky Shard are drawn as small models instead of cubes (they still fill their block for walking and climbing). Whatever you hold is shown in the hero's hand as its 3D model: blocks in the palm, a lantern carried by its handle, and swords, picks and other items as thick pixel-art shapes. Breaking a block pops its item out, and it flies to you. Meadows grow grass tufts, ferns and flowers that sway in the wind (dry tufts on the Steppes, dead bushes on sand); they are only for looks and never get in your way. The sky has a soft gradient, a square sun and drifting blocky clouds, the water ripples and glints, and the hero, Bryn, Wren and the Thornlings have faces, belts, boots, gear and soft shadows under their feet.
+**How things look.** Every block has a painted 16 by 16 pixel texture: grass with a green fringe over dirt, stone with cracks, bark and tree rings, planks, bricks, thatch, ores with coloured flecks (Sunstone's glow), snowy and dry grass, Loomwright stone and more. Lanterns, chests, workbenches, spring pads, flags, the riddle tablet, cacti and the Sky Shard are drawn as small models instead of cubes (they still fill their block for walking and climbing). Whatever you hold is shown in the hero's hand as its 3D model: blocks in the palm, a lantern carried by its handle, and swords, picks and other items as thick pixel-art shapes. Breaking a block pops its item out, and it flies to you. Meadows grow grass tufts, ferns and flowers that sway in the wind (dry tufts on the Steppes, dead bushes on sand); they are only for looks and never get in your way. The hero, Bryn, Wren and the Thornlings have faces, belts, boots, gear and soft shadows under their feet.
+
+**Light and the time of day.** Days pass: the sun rises, climbs and sets in gold (daytime lasts about 18 minutes and the night about 5), then the moon and stars come out and the world turns blue and dim, but never too dark to play. The sun and moon light the world for real: trees, houses, cliffs and you cast shadows, faces turned from the sun fall into soft shade, and the sky light fills the shade with blue. The sky is a deep gradient with a round sun and a halo, and painted clouds lit by the sun, with bright rims and gold undersides at sunrise and sunset. Distant land fades into the sky's colour. On Ultra, sunbeams slant through a thin haze. Caves keep the sun out even far from you. The time of day is saved with your world.
+
+**Water.** The sea and rivers roll with waves, reflect the sky, catch the sun in bright glints, and are clear and green-blue in the shallows (you see the sand and stones under them, bent by the waves), deepening to blue further out, with little squares of foam where the water meets land.
+
+**Effects.** Blocks burst into bits as you dig and break them, dust puffs when you land hard or sprint, swords leave a trail through the air, blows strike sparks (gold on a perfect block), beaten Thornlings burst into leaves, and you splash when you hit water. The air is alive: pollen drifts on the breeze by day, fireflies come out at night, dust hangs in caves, and wind streaks rush past while you glide. Grass bends as gusts roll across the land.
+
+**Characters.** People and creatures have soft, painterly lighting with a cool rim of sky light so they stand out. The hero leans into a run, bobs with each step, breathes when standing still, keeps their head steady and looking where you look, squashes a little on a hard landing, and wears a red scarf that streams behind in the wind (and flaps hard while gliding).
 
 **Lantern light.** A lantern lights the blocks around it: light spreads about 10 blocks, fades with distance, bends around corners into tunnels but never shines through rock. Caves are now properly dark, so bring lanterns. The light is worked out once when a lantern is placed (or a block near one changes) and stored in the world's shape, so dozens of lanterns cost nothing per frame, and because lanterns are blocks it all comes back when you load a save. The hero, villagers and Thornlings near a lantern are lit by it too, and holding a lantern lights the area around you as you walk. The camp has lanterns by Bryn's door and one hanging inside.
 
@@ -165,7 +179,9 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 | `scripts/player.gd` | The hero: movement, climbing, gliding, updrafts, footsteps, animation and the camera |
 | `scripts/npc.gd` | Bryn and Wren |
 | `scripts/thornling.gd` | The Thornling enemy |
-| `scripts/art.gd` | How things look: paints the block textures, the block models (lanterns, chests...), item models and the terrain, item, water and sky shaders |
+| `scripts/art.gd` | How things look: paints the block textures, the block models (lanterns, chests...), item models and the terrain (lit and phone looks), item, character and water shaders |
+| `scripts/atmos.gd` | The sky shader, sun and moon, time of day, fog, and the graphics levels (shadows, bloom, tone mapping, ambient occlusion, light shafts) |
+| `scripts/fx.gd` | Particles and trails: block bits, dust, sparks, splashes, sword trails, pollen, fireflies, cave dust and glide wind |
 | `scripts/audio.gd` | Sound effects, ambience and music with cross-fades |
 | `scripts/hud.gd` | Hearts, stamina, hotbar, quest panel, dialogue, banners, toasts and menus |
 | `scripts/map.gd` | The map: paints explored columns into per-chunk pictures, saves them, and draws the map screen |
@@ -180,6 +196,7 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 | `tests/touch.gd` | Sends pretend finger touches: stick, look, every button, hotbar taps, inventory tap modes, phone graphics, and screenshots at a phone's shape |
 | `tests/pad.gd` | Sends pretend controller input: moving, looking, every button and trigger, the inventory, crafting, map, dialogue, pause and knocked-out screens, and the button names for Xbox, PlayStation and Switch pads |
 | `tests/map_shield.gd` | Checks the map filling in, opening and zooming, the shield recipe, blocking from the front only, perfect blocks, the guard breaking, the Map and Block buttons, and both surviving a save |
+| `tests/beauty.gd` | Screenshots of the camp, meadow, Steppes, river, sea, a sunset and a night at any graphics level (`-- ultra`, `-- high`, `-- phone`), for comparing the look |
 | `tests/wild.gd` | Checks the wild lands: every biome appears, chunks stream in fast enough to glide, edits survive leaving, ruins have chests |
 | `prototype/web/index.html` | The original browser prototype, kept for reference |
 

@@ -529,8 +529,14 @@ func _build_start_screen() -> void:
 	row.add_child(new_world_button)
 
 
-func set_graphics_label(phone: bool) -> void:
-	graphics_button.text = "Phone (faster: shorter view, fewer effects)" if phone else "High (full view distance and effects)"
+func set_graphics_label(level: String) -> void:
+	match level:
+		"phone":
+			graphics_button.text = "Phone (faster: shorter view, fewer effects)"
+		"ultra":
+			graphics_button.text = "Ultra (soft shadows, light shafts, ambient occlusion)"
+		_:
+			graphics_button.text = "High (sun shadows, bloom, full view distance)"
 
 
 ## Shows the phone controls' help instead of the keyboard's, and lets taps

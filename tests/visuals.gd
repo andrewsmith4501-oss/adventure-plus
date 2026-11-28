@@ -88,7 +88,8 @@ func light_near(p: Vector3, r: float) -> float:
 	var n := 0
 	for i in vs.size():
 		if vs[i].distance_to(p) < r:
-			sum += cs[i].r
+			# r occlusion, g daylight, b lantern light / 2 (see world._mesh_volume).
+			sum += cs[i].r * cs[i].g * 0.8 + cs[i].b * 2.0
 			n += 1
 	return sum / maxf(n, 1)
 

@@ -14,6 +14,8 @@ const TouchControls = preload("res://scripts/touch.gd")
 const GamepadControls = preload("res://scripts/pad.gd")
 const Art = preload("res://scripts/art.gd")
 const MapData = preload("res://scripts/map.gd")
+const Atmosphere = preload("res://scripts/atmos.gd")
+const Fx = preload("res://scripts/fx.gd")
 
 var items := {
 	"dirt": {"name": "Dirt", "color": Color("865e3b"), "block": World.DIRT},
@@ -244,6 +246,10 @@ var _bridge_t := 0.0
 var _wren_moved := false
 var _heavy_hint := false
 
+## Sky, sun and moon, time of day and graphics effects.
+var atmos: Atmosphere
+## Particles and trails (fx.gd).
+var fx: Fx
 var _sun: DirectionalLight3D
 var _env: Environment
 var _sky_mat: ShaderMaterial
@@ -308,6 +314,7 @@ func _ready() -> void:
 	world = World.new()
 	add_child(world)
 	world.generate()
+	atmos.art = world.art
 	_add_water()
 	_plate_state.resize(world.hollow["plates"].size())
 	_plate_state.fill(false)
@@ -359,7 +366,7 @@ func _ready() -> void:
 	hud.craft_requested.connect(_craft)
 	hud.music_volume_changed.connect(audio.set_music_volume)
 	hud.sound_volume_changed.connect(audio.set_sound_volume)
-	hud.graphics_toggled.connect(func() -> void: set_graphics("high" if graphics == "phone" else "phone"))
+	hud.graphics_toggled.connect(func() -> void: set_graphics(next_graphics()))
 
 	touch = TouchControls.new()
 	touch.game = self
@@ -414,41 +421,15 @@ func _ready() -> void:
 # ---------------------------------------------------------------- scene setup
 
 func _setup_environment() -> void:
-	var horizon := Color("b4dcff")
-	_env = Environment.new()
-	_env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	_sky_mat = ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = Art.SKY_SHADER
-	_sky_mat.shader = sh
-	_sky_mat.set_shader_parameter("horizon_color", horizon)
-	_sky_mat.set_shader_parameter("top_color", Color("5d9df5"))
-	_sky_mat.set_shader_parameter("ground_color", Color("8fb3cc"))
-	sky.sky_material = _sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_32
-	_env.sky = sky
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color(0.82, 0.88, 0.95)
-	_env.ambient_light_energy = 0.7
-	_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	_env.fog_enabled = true
-	_env.fog_light_color = horizon
-	_env.fog_sky_affect = 0.0
-	# Depth fog hides where the loaded world ends.
-	_env.fog_mode = Environment.FOG_MODE_DEPTH
-	_env.fog_depth_begin = 70.0
-	_env.fog_depth_end = float(World.VIEW * World.CH) - 8.0
-	_env.fog_depth_curve = 1.3
-	var we := WorldEnvironment.new()
-	we.environment = _env
-	add_child(we)
-
-	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-55, 35, 0)
-	_sun.light_energy = 0.9
-	add_child(_sun)
-	_sky_mat.set_shader_parameter("sun_dir", _sun.global_transform.basis.z)
+	# The sky, sun, time of day and the look of the picture (atmos.gd).
+	atmos = Atmosphere.new()
+	add_child(atmos)
+	fx = Fx.new()
+	fx.game = self
+	add_child(fx)
+	_env = atmos.env
+	_sun = atmos.sun
+	_sky_mat = atmos.sky_mat
 
 
 func _flat_mat(color: Color, alpha := 1.0) -> StandardMaterial3D:
@@ -467,9 +448,7 @@ func _add_water() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(700, 700)
 	var wm := ShaderMaterial.new()
-	var ws := Shader.new()
-	ws.code = Art.WATER_SHADER
-	wm.shader = ws
+	atmos.set_water(wm)
 	pm.material = wm
 	water.mesh = pm
 	water.position = center + Vector3(0, World.WATER_SURF, 0)
@@ -555,6 +534,7 @@ func _make_lights() -> void:
 		l.light_energy = 1.6
 		l.omni_range = 8.0
 		l.omni_attenuation = 1.3
+		l.light_cull_mask = 0xFFFFF & ~2
 		l.visible = false
 		add_child(l)
 		_lamp_lights.append(l)
@@ -593,8 +573,7 @@ func _update_lights(dt: float) -> void:
 	# Underground the sun can't reach you: characters darken like the caves.
 	var want := 1.0 if (started and underground()) else 0.0
 	_dark = move_toward(_dark, want, dt * 1.5)
-	_sun.light_energy = lerpf(0.9, 0.12, _dark)
-	_env.ambient_light_energy = lerpf(0.7, 0.22, _dark)
+	atmos.dark = _dark
 
 
 ## A soft round shadow on the ground under something that moves.
@@ -810,6 +789,14 @@ func remove_item(id: String, n: int) -> void:
 		if int(s["n"]) <= 0:
 			slots[i] = null
 	_render_hotbar()
+
+
+## A block's colour, for the bits that fly when it breaks.
+func block_color(b: int) -> Color:
+	var c = world.colors.get(b)
+	if c is Dictionary and c.has("side"):
+		return c["side"]
+	return Color(0.6, 0.6, 0.6)
 
 
 func sel_item() -> Dictionary:
@@ -1220,6 +1207,7 @@ func _try_block(from: Vector3, attacker) -> bool:
 			attacker.vel *= 1.6
 			attacker.hurt_t = 1.1
 			attacker.hop_t = 1.6
+	fx.sparks(player.pos + Vector3(0, 1.1, 0) + player.forward_flat() * 0.6, perfect)
 	if perfect:
 		audio.play("shield_parry", -2.0, 0.03)
 		player.flash_shield(true)
@@ -1535,12 +1523,17 @@ func toggle_map() -> void:
 
 # ---------------------------------------------------------------- graphics
 
-## "high" draws everything; "phone" loads less of the world and turns off
-## the costlier effects so the game runs smoothly on a phone.
+## "ultra" (computers with the Forward+ renderer) and "high" draw the
+## world lit by the real sun with shadows and effects; "phone" loads less of
+## the world and turns off the costlier effects so it runs smoothly on a
+## phone. See atmos.gd for what each level draws.
 func set_graphics(level: String) -> void:
+	if level == "ultra" and not Atmosphere.renderer_is_forward():
+		level = "high"
 	graphics = level
 	var phone := level == "phone"
 	world.set_detail(5 if phone else World.VIEW, not phone)
+	atmos.set_level(level)
 	var reach := float(world.view * World.CH)
 	_env.fog_depth_begin = 30.0 if phone else 70.0
 	_env.fog_depth_end = reach - 8.0
@@ -1549,13 +1542,25 @@ func set_graphics(level: String) -> void:
 	vp.msaa_3d = Viewport.MSAA_DISABLED if phone else Viewport.MSAA_2X
 	vp.scaling_3d_scale = 0.8 if phone else 1.0
 	_low_fx = phone
-	hud.set_graphics_label(phone)
+	fx.full = not phone
+	hud.set_graphics_label(level)
 	_save_settings()
+
+
+## The next level for the graphics button: phone, high, then ultra (where
+## the computer can draw it), then back to phone.
+func next_graphics() -> String:
+	match graphics:
+		"phone":
+			return "high"
+		"high":
+			return "ultra" if Atmosphere.renderer_is_forward() else "phone"
+	return "phone"
 
 
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
-	var level := "phone" if TouchControls.is_phone() else "high"
+	var level := "phone" if TouchControls.is_phone() else Atmosphere.best_level()
 	if save_path != "" and cf.load(_settings_path()) == OK:
 		level = cf.get_value("video", "graphics", level)
 	set_graphics(level)
@@ -1665,6 +1670,8 @@ func _process(delta: float) -> void:
 	_update_map(dt)
 	_update_vents(dt)
 	_update_lights(dt)
+	atmos.update(dt if running and started else 0.0)
+	fx.update(dt, player.pos, player.vel, smoothstep(0.0, -0.2, atmos.sun_height), _dark > 0.5, player.mode == "glide")
 	_update_shadows()
 	_update_drops(dt)
 
@@ -2288,7 +2295,9 @@ func _update_interaction(dt: float) -> void:
 			var enemy = tg["enemy"]
 			var epos: Vector3 = enemy.pos
 			audio.play("swing", -6.0)
+			fx.sparks(epos + Vector3(0, 0.45, 0))
 			if enemy.hit(dmg, player.pos):
+				fx.defeat(epos)
 				audio.play_at("enemy_defeat", epos)
 				toast("Thornling defeated")
 				complete("enemy")
@@ -2325,8 +2334,10 @@ func _update_interaction(dt: float) -> void:
 			if player.swing_t <= 0.0:
 				player.swing_t = 0.3
 				audio.play_at("hit_block", Vector3(bp) + Vector3(0.5, 0.5, 0.5), -4.0, 0.15)
+				fx.block_bits(Vector3(bp) + Vector3(0.5, 0.5, 0.5), block_color(b), true)
 			if _break_progress >= 1.0:
 				world.set_block(bp.x, bp.y, bp.z, World.AIR)
+				fx.block_bits(Vector3(bp) + Vector3(0.5, 0.5, 0.5), block_color(b))
 				audio.play_at(break_sound.get(b, "break_soft"), Vector3(bp) + Vector3(0.5, 0.5, 0.5), -2.0)
 				if drops.has(b):
 					add_item(drops[b], 1)
@@ -2457,6 +2468,7 @@ func save_data() -> Dictionary:
 		"npcs": {"bryn": bryn.pos, "wren": wren_at},
 		"volume": {"music": hud.music_slider.value, "sound": hud.sound_slider.value},
 		"map": map.to_save(),
+		"time_of_day": atmos.time_of_day,
 	}
 
 
@@ -2510,6 +2522,7 @@ func load_game() -> bool:
 
 func apply_save(d: Dictionary) -> void:
 	world.load_edits(d.get("edits", {}))
+	atmos.time_of_day = float(d.get("time_of_day", atmos.time_of_day))
 	var pl: Dictionary = d.get("player", {})
 	player.pos = pl.get("pos", world.spawn)
 	player.vel = Vector3.ZERO

@@ -2,6 +2,8 @@ extends Node3D
 ## The Mender: a third-person hero that walks, sprints, climbs any wall,
 ## glides from heights and swims. Also owns the orbiting camera.
 
+const Art := preload("res://scripts/art.gd")
+
 const World = preload("res://scripts/world.gd")
 const EYE := 1.62
 
@@ -64,6 +66,18 @@ var _hip_r: Node3D
 var _sh_l: Node3D
 var _sh_r: Node3D
 var _walk_phase := 0.0
+## Body parts that move on their own: the torso (leans, bobs, breathes) and
+## the head on it, and a scarf that streams behind in the wind.
+var _torso: Node3D
+var _head: Node3D
+var _scarf: Array = []
+var _scarf_ang: Array = []
+var _squash := 0.0
+var _anim_t := 0.0
+var _lean := 0.0
+var _dust_t := 0.0
+const TORSO_Y := 0.85
+const HEAD_Y := 1.47
 
 
 func _ready() -> void:
@@ -76,9 +90,12 @@ func _box(size: Vector3, color: Color, at: Vector3, parent: Node3D) -> MeshInsta
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	bm.material = mat
+	if parent == glider:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		bm.material = mat
+	else:
+		bm.material = Art.char_mat(color)
 	mi.mesh = bm
 	mi.position = at
 	parent.add_child(mi)
@@ -158,6 +175,7 @@ func _build_model() -> void:
 	held.position = Vector3(0, -0.6, 0.05)
 	held.rotation.y = PI
 	_sh_r.add_child(held)
+	_rig()
 
 	shield = Node3D.new()
 	shield.visible = false
@@ -172,6 +190,54 @@ func _build_model() -> void:
 		_wing_mats.append((mi.mesh as BoxMesh).material)
 	for sx in [-0.35, 0.35]:
 		_box(Vector3(0.02, 0.75, 0.02), Color("4a3424"), Vector3(sx, -0.38, 0), glider)
+
+
+## Splits the model into a torso (with the arms) and a head on it, so they
+## can move on their own, and adds the scarf.
+func _rig() -> void:
+	_torso = Node3D.new()
+	_torso.position = Vector3(0, TORSO_Y, 0)
+	add_child(_torso)
+	_head = Node3D.new()
+	_head.position = Vector3(0, HEAD_Y - TORSO_Y, 0)
+	_torso.add_child(_head)
+	for c in get_children():
+		if c == _torso or c == _hip_l or c == _hip_r or c == shield or c == glider:
+			continue
+		var p: Vector3 = c.position
+		if p.y < 0.75:
+			continue
+		remove_child(c)
+		if c is MeshInstance3D and p.y >= HEAD_Y:
+			_head.add_child(c)
+			c.position = p - Vector3(0, HEAD_Y, 0)
+		else:
+			_torso.add_child(c)
+			c.position = p - Vector3(0, TORSO_Y, 0)
+	# A red scarf: a knot at the collar and a tail in three pieces.
+	var scarf_col := Color("c2453a")
+	_box(Vector3(0.4, 0.09, 0.33), scarf_col, Vector3(0, 1.42 - TORSO_Y, 0), _torso)
+	var parent: Node3D = _torso
+	var at := Vector3(0.08, 1.42 - TORSO_Y, -0.17)
+	for i in 3:
+		var seg := Node3D.new()
+		seg.position = at
+		parent.add_child(seg)
+		var seg_len := 0.17 - i * 0.02
+		_box(Vector3(0.12 - i * 0.015, seg_len, 0.03), scarf_col.darkened(i * 0.06), Vector3(0, -seg_len * 0.5, 0), seg)
+		_scarf.append(seg)
+		_scarf_ang.append(0.0)
+		parent = seg
+		at = Vector3(0, -seg_len, 0)
+
+
+## Colour of the ground under the hero (for dust).
+func _ground_color() -> Color:
+	var b := world.block_at(pos + Vector3(0, -0.2, 0))
+	var c = world.colors.get(b)
+	if c is Dictionary and c.has("top"):
+		return (c["top"] as Color).lerp(Color(0.85, 0.8, 0.7), 0.45)
+	return Color(0.8, 0.76, 0.68)
 
 
 ## Upgrades the glider to Gale Wings (longer, sky-blue wings).
@@ -402,6 +468,8 @@ func update(dt: float, jump: bool) -> void:
 	in_water = pos.y + 0.7 < World.WATER_SURF
 	if in_water and not _was_in_water and vel.y < -2.0:
 		game.audio.play("splash", -4.0)
+		if game.get("fx") != null:
+			game.fx.splash(Vector3(pos.x, World.WATER_SURF + 0.05, pos.z))
 	_was_in_water = in_water
 
 	if mode == "climb":
@@ -551,6 +619,9 @@ func _update_walk(dt: float, f: Vector3, r: Vector3, in_f: float, in_r: float, s
 		return
 	if landed < -7.0 and not in_water:
 		game.audio.play("land", -6.0 if landed > -16.0 else 0.0)
+		_squash = clampf(-landed / 20.0, 0.25, 1.0)
+		if game.get("fx") != null:
+			game.fx.dust(pos + Vector3(0, 0.05, 0), _ground_color(), 12, clampf(-landed / 6.0, 1.2, 3.5))
 	if landed < -16.0 and not in_water:
 		game.hurt_player(ceili((-landed - 16.0) / 3.5), null)
 		game.toast("Ouch, a hard landing")
@@ -637,6 +708,65 @@ func animate(dt: float) -> void:
 	if sw > 0.0:
 		_sh_r.rotation.x = -1.4 - sin(sw * PI) * 1.3
 		_sh_r.rotation.z = 0.0
+	_animate_body(dt, sp, sw)
+
+
+## Torso lean and bob, breathing, the head steadying itself, a squash on
+## hard landings, the scarf in the wind and the sword's trail.
+func _animate_body(dt: float, sp: float, sw: float) -> void:
+	if _torso == null:
+		return
+	_anim_t += dt
+	var k := minf(1.0, 10.0 * dt)
+	var moving := mode == "walk" and grounded and not in_water and sp > 0.5
+	var amt := minf(1.0, sp / 6.0) if moving else 0.0
+	var want_lean := 0.0
+	if moving:
+		want_lean = 0.06 + 0.1 * amt
+	elif mode == "glide":
+		want_lean = 0.32
+	elif mode == "climb" or mode == "mantle":
+		want_lean = 0.1
+	elif not grounded and not in_water:
+		want_lean = clampf(-vel.y * 0.015, -0.12, 0.15)
+	if sw > 0.0:
+		want_lean += sin(sw * PI) * 0.12
+	_lean += (want_lean - _lean) * k
+	var bob := absf(sin(_walk_phase)) * 0.045 * amt
+	var breathe := sin(_anim_t * 2.1) * 0.012 * (1.0 - amt)
+	_torso.position.y = TORSO_Y + bob - 0.02 * amt
+	_torso.rotation.x = _lean
+	_torso.rotation.y = sin(_walk_phase) * 0.12 * amt + (sin(sw * PI) * -0.35 if sw > 0.0 else 0.0)
+	_torso.rotation.z = sin(_walk_phase) * 0.03 * amt
+	_torso.scale = Vector3(1.0 - breathe * 0.5, 1.0 + breathe, 1.0 - breathe * 0.5)
+	_head.rotation.x = -_lean * 0.6 + clampf(-cam_pitch, -0.4, 0.5) * 0.25 * (1.0 if mode == "walk" else 0.0)
+	_head.rotation.y = -_torso.rotation.y * 0.7 + sin(_anim_t * 0.37) * 0.05 * (1.0 - amt)
+	# A quick squash on landing that springs back.
+	_squash = maxf(0.0, _squash - dt * 4.0)
+	var sq := sin(minf(_squash, 1.0) * PI * 0.5) * 0.14
+	scale = Vector3(1.0 + sq * 0.5, 1.0 - sq, 1.0 + sq * 0.5)
+	# The scarf streams back with speed (and flaps hard when gliding).
+	var flow := clampf(Vector3(vel.x, 0, vel.z).length() / 8.0 + absf(vel.y) / 14.0, 0.0, 1.0)
+	if mode == "glide":
+		flow = 1.0
+	for i in _scarf.size():
+		var target := 0.25 + flow * (1.15 - i * 0.15) + sin(_anim_t * (7.0 + i * 1.5) + i * 1.2) * (0.05 + 0.22 * flow)
+		if i > 0:
+			target *= 0.35
+		_scarf_ang[i] += (target - _scarf_ang[i]) * minf(1.0, (6.0 - i) * dt)
+		(_scarf[i] as Node3D).rotation.x = -_scarf_ang[i]
+	# Dust from the boots when sprinting.
+	if moving and sp > 7.0 and game != null and game.get("fx") != null:
+		_dust_t -= dt
+		if _dust_t <= 0.0:
+			_dust_t = 0.22
+			game.fx.dust(pos + Vector3(0, 0.05, 0) - forward_flat() * 0.2, _ground_color(), 4, 1.0)
+	# The sword's path through the air.
+	if sw > 0.0 and game != null and game.get("fx") != null and game.sel_item().has("damage") and is_inside_tree():
+		var tip := _sh_r.global_transform * Vector3(0, -1.35, 0.1)
+		var base := _sh_r.global_transform * Vector3(0, -0.75, 0.05)
+		var c: Color = game.sel_item().get("color", Color.WHITE)
+		game.fx.trail_point(tip, base, c.lerp(Color.WHITE, 0.5))
 
 
 ## Plays a footstep each time a foot comes down, matching the ground.

@@ -3,6 +3,8 @@ extends Node3D
 ## Wren, a tinkerer stuck across the river. A blocky figure that turns to face
 ## you when you come close, and can walk along a list of points.
 
+const Art := preload("res://scripts/art.gd")
+
 var pos := Vector3.ZERO
 var display_name := "Bryn"
 ## "bryn" or "wren"; set before adding to the tree.
@@ -20,9 +22,7 @@ func _box(size: Vector3, color: Color, at: Vector3, parent: Node3D) -> MeshInsta
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	bm.material = mat
+	bm.material = Art.char_mat(color, 0.6 if color == Color("9fd0ff") else 0.0)
 	mi.mesh = bm
 	mi.position = at
 	parent.add_child(mi)
