@@ -63,6 +63,7 @@ func _run() -> void:
 	await frames(3)
 	if level != "auto":
 		game.set_graphics(level)
+	if OS.get_environment("NOMSAA") != "": root.get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	print("renderer ", RenderingServer.get_current_rendering_method(), " graphics ", game.graphics)
 	game._resume()
 	game.hud.visible = false

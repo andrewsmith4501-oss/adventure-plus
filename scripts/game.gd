@@ -1646,7 +1646,11 @@ func set_graphics(level: String) -> void:
 	_env.fog_depth_end = reach - 8.0
 	camera.far = reach + 40.0
 	var vp := get_viewport()
-	vp.msaa_3d = Viewport.MSAA_DISABLED if phone else Viewport.MSAA_2X
+	# Forward+ smooths edges in screen space (MSAA would hide the depth the
+	# water reads); the Compatibility renderer uses MSAA.
+	var forward := Atmosphere.renderer_is_forward()
+	vp.msaa_3d = Viewport.MSAA_DISABLED if phone or forward else Viewport.MSAA_2X
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if forward and not phone else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.scaling_3d_scale = 0.8 if phone else 1.0
 	_low_fx = phone
 	fx.full = not phone
