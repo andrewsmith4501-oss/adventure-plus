@@ -16,6 +16,11 @@ const H := 64
 const CH := 16
 ## How many chunks around the hero are kept loaded and drawn.
 const VIEW := 10
+## How many chunks around you are loaded: VIEW on the high graphics setting,
+## fewer on phones.
+var view := VIEW
+## Grass tufts and flowers on block tops (off on the phone setting).
+var plants := true
 ## The world seed. The same seed always gives the same world.
 const SEED := 1337
 const WATER := 7
@@ -55,6 +60,37 @@ const SNOW := 31
 const CLAY := 32
 const CACTUS := 33
 const PINE := 34
+# Underground: ores in the stone, and a furnace to smelt them.
+const COAL_ORE := 35
+const IRON_ORE := 36
+const SUNSTONE := 37
+const FURNACE := 38
+
+## How far lantern light reaches (blocks, walking distance around corners).
+const LIGHT_R := 10
+const LS := LIGHT_R * 2 + 1
+
+const Art = preload("res://scripts/art.gd")
+
+## Texture names for each plain block: one for every face, or [top, side, bottom].
+const LOOKS := {
+	GRASS: ["grass_top", "grass_side", "dirt"], DIRT: "dirt", STONE: "stone", SAND: "sand",
+	LOG: ["log_top", "log_side", "log_top"], LEAVES: "leaves", PLANKS: "planks",
+	DRYGRASS: ["drygrass_top", "drygrass_side", "dirt"], SKYGLASS: "skyglass",
+	LOOMSTONE: ["loom_top", "loom_side", "loom_bottom"], LOOMDOOR: "loomdoor", LOOMVEIN: "loomvein",
+	PLATE: "plate", PLATE_ON: "plate_on", NODE: "node", NODE_ON: "node_on",
+	VENT: ["vent_top", "vent_side", "vent_side"], LADDER: "ladder", BRICKS: "bricks",
+	THATCH: ["thatch_top", "thatch_side", "thatch_top"], CRATE: ["crate_top", "crate_side", "crate_top"],
+	SNOW: ["snow_top", "snow_side", "dirt"], CLAY: "clay", PINE: "pine",
+	COAL_ORE: "coal_ore", IRON_ORE: "iron_ore", SUNSTONE: "sunstone",
+	FURNACE: ["furnace_top", "furnace_side", "furnace_top"],
+}
+## Blocks drawn as small models instead of cubes (they still fill their
+## block for walking and climbing).
+const MODEL_OF := {
+	LANTERN: "lantern", CHEST: "chest", CHEST_OPEN: "chest_open", WORKBENCH: "workbench",
+	SPRING: "spring", FLAG: "flag", TABLET: "tablet", CRYSTAL: "crystal", CACTUS: "cactus",
+}
 
 ## Biomes of the wild lands, by id. region_at() returns these names.
 const BIOMES := ["sea", "plains", "forest", "desert", "badlands", "taiga", "peaks"]
@@ -71,7 +107,11 @@ const UNBREAKABLE := [LOOMSTONE, LOOMVEIN, LOOMDOOR, PLATE, PLATE_ON, NODE, NODE
 ## Blocks too smooth to climb.
 const UNCLIMBABLE := [LOOMSTONE, LOOMVEIN, LOOMDOOR]
 ## Blocks drawn at full brightness.
-const GLOWING := [CRYSTAL, LOOMVEIN, SKYGLASS, LOOMDOOR, NODE_ON, PLATE_ON, VENT, LANTERN, SPRING]
+const GLOWING := [CRYSTAL, LOOMVEIN, SKYGLASS, LOOMDOOR, NODE_ON, PLATE_ON, VENT, LANTERN, SPRING, SUNSTONE]
+## Ores are drawn as stone with flecks of their own colour.
+const ORES := [COAL_ORE, IRON_ORE, SUNSTONE]
+## Blocks that let light through to what is below (for cave shading).
+const SEE_THROUGH := [AIR, LEAVES, PINE, CACTUS, FLAG]
 
 # Where the Gale Steppes start (the cliff line wobbles around this x).
 const STEPPE_X := 94
@@ -158,13 +198,47 @@ var _n_moist := FastNoiseLite.new()
 var _n_hills := FastNoiseLite.new()
 var _n_mount := FastNoiseLite.new()
 var _n_ridge := FastNoiseLite.new()
+# Caves: two noises whose zero sheets cross in winding tunnels, and a third
+# for wide caverns.
+var _n_cave_a := FastNoiseLite.new()
+var _n_cave_b := FastNoiseLite.new()
+var _n_cavern := FastNoiseLite.new()
+## Every block the player (or a puzzle) changed since the world was made:
+## Vector2i chunk -> {index in the chunk: block}. This is what a save keeps.
+var _edits := {}
 var _rng := RandomNumberGenerator.new()
-var _material := StandardMaterial3D.new()
+var _material: Material
 # Lookup tables for meshing on worker threads (read only once built).
 var _pal := PackedColorArray()
+## Per block: 1 glows, 2 is an ore (drawn speckled), 3 both.
 var _glow := PackedByteArray()
+## Per block: 1 if light passes through it (for cave shading).
+var _see := PackedByteArray()
 var _face_n := PackedInt32Array()
 var _face_ao := PackedInt32Array()
+## Per block and face kind (top, side, bottom): its texture layer.
+var _face_layer := PackedInt32Array()
+## Per block: 1 if it fills its whole block and hides what is behind it.
+var _opaque := PackedByteArray()
+## Per block: 1 if lantern light spreads through it.
+var _lpass := PackedByteArray()
+## Per block: which of _models draws it, or -1 for a plain cube.
+var _model_of := PackedInt32Array()
+var _models: Array = []
+var _lantern_hang := 0
+## Per block: what grows on top of it (0 nothing, 1 grass, 2 dry grass, 3 sand).
+var _plant_of := PackedByteArray()
+var _plant_lay := PackedInt32Array()
+var _front_lay := 0
+## Brightness of each lantern light level.
+var _light_i := PackedFloat32Array()
+## How every block, item and the water and sky look.
+var art: Art
+## Lanterns: Vector2i chunk -> Array of Vector3i positions.
+var _lights := {}
+## Lantern light already worked out: Vector3i lantern -> PackedByteArray of
+## light levels in the LS^3 box around it.
+var _lfields := {}
 
 # Other mesas on the Steppes: [x, z, radius, top].
 var _mesas := [
@@ -205,6 +279,10 @@ var colors := {
 	CLAY: {"all": Color(0.78, 0.45, 0.30)},
 	CACTUS: {"top": Color(0.42, 0.66, 0.30), "side": Color(0.30, 0.55, 0.24), "bottom": Color(0.42, 0.66, 0.30)},
 	PINE: {"all": Color(0.16, 0.38, 0.26)},
+	COAL_ORE: {"all": Color(0.12, 0.12, 0.14)},
+	IRON_ORE: {"all": Color(0.88, 0.58, 0.38)},
+	SUNSTONE: {"all": Color(0.92, 0.62, 0.20)},
+	FURNACE: {"top": Color(0.40, 0.40, 0.43), "side": Color(0.48, 0.47, 0.48), "bottom": Color(0.36, 0.36, 0.38)},
 }
 
 # Each face: outward normal, its four corners, a baked light level and which
@@ -260,13 +338,20 @@ func set_block(x: int, y: int, z: int, b: int) -> void:
 	var c: PackedByteArray = _cdata[k]
 	var ci := (x & 15) + ((z & 15) << 4)
 	var old := c[y + H * ci]
+	if old == b:
+		return
 	c[y + H * ci] = b
 	if not is_island_chunk(k):
 		_modified[k] = true
+	if not _edits.has(k):
+		_edits[k] = {}
+	_edits[k][y + H * ci] = b
 	if old == VENT:
 		vents.erase(Vector3i(x, y, z))
 	if b == VENT:
 		vents[Vector3i(x, y, z)] = 14
+	if not _flat and (old == LANTERN or b == LANTERN or not _lights.is_empty()):
+		_relight(Vector3i(x, y, z), old == LANTERN, b == LANTERN)
 	var top: PackedInt32Array = _ctop[k]
 	if b != AIR and y > top[ci]:
 		top[ci] = y
@@ -459,6 +544,8 @@ func generate() -> void:
 						b = top_block
 				elif y > h - 3:
 					b = SAND if h <= WATER + 1 else (STONE if h > 30 else DIRT)
+				if b == STONE:
+					b = _ore(x, y, z, h - y)
 				data[idx(x, y, z)] = b
 
 	_plant_trees()
@@ -500,10 +587,9 @@ func generate() -> void:
 	_flat = false
 	data = PackedByteArray()
 
-	_material.vertex_color_use_as_albedo = true
-	_material.vertex_color_is_srgb = true
-	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for cz in range(D / CH):
+		for cx in range(W / CH):
+			_scan_lights(Vector2i(cx, cz))
 	for cz in range(D / CH):
 		for cx in range(W / CH):
 			_mesh_main(Vector2i(cx, cz))
@@ -605,6 +691,10 @@ func _build_camp(h: int) -> void:
 			_set_raw(x0 + 5, y, z0 + i, LOG if i == 0 or i == 5 else PLANKS)
 	_fill(x0 - 1, h + 4, z0 - 1, x0 + 6, h + 4, z0 + 6, LOG)
 	_fill(x0, h + 5, z0, x0 + 5, h + 5, z0 + 5, PLANKS)
+	# Lanterns by the door and one hanging inside.
+	_set_raw(x0 + 6, h + 1, z0 + 1, LANTERN)
+	_set_raw(x0 + 6, h + 1, z0 + 4, LANTERN)
+	_set_raw(x0 + 2, h + 3, z0 + 3, LANTERN)
 	# Log seats around a stone fire ring.
 	_set_raw(CAMP_X + 3, h + 1, CAMP_Z + 4, STONE)
 	_set_raw(CAMP_X + 1, h + 1, CAMP_Z + 4, LOG)
@@ -995,6 +1085,9 @@ func _hash3(x: int, y: int, z: int) -> float:
 ## Fills the lookup tables the mesher uses, so it never touches a
 ## Dictionary (it runs on worker threads).
 func _build_tables() -> void:
+	if art == null:
+		art = Art.new()
+	_material = art.terrain_mat
 	_pal.resize(256 * 3)
 	_glow.resize(256)
 	_glow.fill(0)
@@ -1005,6 +1098,47 @@ func _build_tables() -> void:
 			_pal[b * 3 + k] = pal["all"] if pal.has("all") else pal.get(kind, pal["side"])
 	for b in GLOWING:
 		_glow[b] = 1
+	# Sunstone glows only in its flecks (drawn by its texture).
+	_glow[SUNSTONE] = 0
+	_see.resize(256)
+	_see.fill(0)
+	for b in SEE_THROUGH:
+		_see[b] = 1
+	# Textures for each block's top, sides and bottom.
+	_face_layer.resize(256 * 3)
+	_face_layer.fill(art.lay("white"))
+	for b in LOOKS:
+		var l = LOOKS[b]
+		var trio: Array = l if l is Array else [l, l, l]
+		for k in 3:
+			_face_layer[b * 3 + k] = art.lay(trio[k])
+	_opaque.resize(256)
+	_opaque.fill(1)
+	_opaque[AIR] = 0
+	_lpass.resize(256)
+	_lpass.fill(0)
+	_lpass[AIR] = 1
+	_model_of.resize(256)
+	_model_of.fill(-1)
+	_models.clear()
+	for b in MODEL_OF:
+		_model_of[b] = _add_model(MODEL_OF[b])
+		_opaque[b] = 0
+		_lpass[b] = 1
+	_lantern_hang = _add_model("lantern_hang")
+	for b in [LEAVES, PINE]:
+		_lpass[b] = 1
+	_plant_of.resize(256)
+	_plant_of.fill(0)
+	_plant_of[GRASS] = 1
+	_plant_of[DRYGRASS] = 2
+	_plant_of[SAND] = 3
+	_plant_lay = PackedInt32Array([art.lay("tuft"), art.lay("tuft_dry"), art.lay("fern"), art.lay("deadbush"),
+		art.lay("flower_red"), art.lay("flower_yellow"), art.lay("flower_blue"), art.lay("flower_white")])
+	_front_lay = art.lay("furnace_front")
+	_light_i.resize(LIGHT_R + 1)
+	for i in LIGHT_R + 1:
+		_light_i[i] = pow(float(i) / LIGHT_R, 1.35)
 	# For each face: the neighbour's offset in a padded volume (dy, dx, dz),
 	# then per corner the three blocks that darken it.
 	_face_n.clear()
@@ -1026,31 +1160,82 @@ func _build_tables() -> void:
 				_face_ao.append_array(PackedInt32Array([ov.y, ov.x, ov.z]))
 
 
+## Turns one of the art's block models into boxes the mesher can use:
+## [corner a, corner b (in blocks), PackedInt32Array([top, side, bottom] layers), glows].
+func _add_model(model_name: String) -> int:
+	var boxes := []
+	for bx in Art.MODELS[model_name]:
+		var t = bx[6]
+		var ls := PackedInt32Array([art.lay(t[0]), art.lay(t[1]), art.lay(t[2])]) if t is Array else PackedInt32Array([art.lay(t), art.lay(t), art.lay(t)])
+		boxes.append([Vector3(bx[0], bx[1], bx[2]) / 16.0, Vector3(bx[3], bx[4], bx[5]) / 16.0, ls, bx[7]])
+	_models.append(boxes)
+	return _models.size() - 1
+
+
+## What an item made from block b looks like: {"kind": "block", "what":
+## [top, side, bottom] layers} or {"kind": "model", "what": model name}.
+func block_look(b: int) -> Dictionary:
+	if MODEL_OF.has(b):
+		return {"kind": "model", "what": MODEL_OF[b] if b != LADDER else "ladder_item"}
+	if b == LADDER:
+		return {"kind": "model", "what": "ladder_item"}
+	var l: Array = [_face_layer[b * 3], _face_layer[b * 3 + 1], _face_layer[b * 3 + 2]]
+	if b == FURNACE:
+		l[1] = _front_lay
+	return {"kind": "block", "what": l}
+
+
 ## Builds the mesh arrays for one chunk from a padded volume: (CH + 2)^2
 ## columns of H blocks, the chunk plus a one-block border, so faces and
-## shading at the edges are right. Safe to call on a worker thread.
-func _mesh_volume(vol: PackedByteArray, ox: int, oz: int) -> Array:
+## shading at the edges are right. Safe to call on a worker thread when
+## `lf` (light from nearby lanterns, see _light_fields_for) is empty.
+func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Array:
 	var pw := CH + 2
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var inds := PackedInt32Array()
+	# Plants go in their own surface: only they need see-through pixels.
+	var pv := PackedVector3Array()
+	var pc := PackedColorArray()
+	var puv := PackedVector2Array()
+	var puv2 := PackedVector2Array()
+	var pi := PackedInt32Array()
+	var lit_up := not lf.is_empty()
 	# Per column: how far up it is solid from the bottom, and its top.
 	var floor_y := PackedInt32Array()
 	var top_y := PackedInt32Array()
 	floor_y.resize(pw * pw)
 	top_y.resize(pw * pw)
+	# Per block of each column: the height of the first block above it that
+	# keeps out the light (H for open sky). Faces that look into a space
+	# with a low roof (a cave, a tunnel, under a house) are drawn darker.
+	var roof := PackedInt32Array()
+	roof.resize(pw * pw * H)
 	for ci in pw * pw:
 		var base := ci * H
 		var y := 0
-		while y < H and vol[base + y] != AIR:
+		while y < H and _opaque[vol[base + y]] == 1:
 			y += 1
 		floor_y[ci] = y
 		var t := H - 1
 		while t >= 0 and vol[base + t] == AIR:
 			t -= 1
 		top_y[ci] = t
+		var r := H
+		for yy in range(mini(t + 1, H - 1), -1, -1):
+			roof[base + yy] = r
+			if _see[vol[base + yy]] == 0:
+				r = yy
+	# Loomwright puzzle rooms keep their full light.
+	var bright_room := ox + CH > HOLLOW_X0 - 2 and ox < HOLLOW_X1 + 2 and oz + CH > HOLLOW_Z0 - 2 and oz < HOLLOW_Z1 + 2
+	bright_room = bright_room or (ox + CH > SHRINE_X0 - 2 and ox < SHRINE_X1 + 2 and oz + CH > SHRINE_Z0 - 2 and oz < SHRINE_Z1 + 2)
 	var sx := H
 	var sz := H * pw
+	var lits := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	var warm := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	const ENC := 0.64
 	for lz in CH:
 		for lx in CH:
 			var ci := (lx + 1) + (lz + 1) * pw
@@ -1059,39 +1244,198 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int) -> Array:
 			y0 = maxi(y0, 0)
 			var x := ox + lx
 			var z := oz + lz
+			var in_room := bright_room and ((x >= HOLLOW_X0 - 1 and x <= HOLLOW_X1 + 1 and z >= HOLLOW_Z0 - 1 and z <= HOLLOW_Z1 + 1) or (x >= SHRINE_X0 - 1 and x <= SHRINE_X1 + 1 and z >= SHRINE_Z0 - 1 and z <= SHRINE_Z1 + 1))
 			for y in range(y0, top_y[ci] + 1):
 				var bi := ci * H + y
 				var b := vol[bi]
 				if b == AIR:
 					continue
-				var glow := _glow[b] == 1
+				var glow := (_glow[b] & 1) == 1
 				var jitter := 0.94 + _hash3(x, y, z) * 0.1
+				var mid := _model_of[b]
+				if mid >= 0:
+					if b == LANTERN and y + 1 < H and _opaque[vol[bi + 1]] == 1 and (y == 0 or vol[bi - 1] == AIR):
+						mid = _lantern_hang
+					_mesh_model(mid, vol, bi, x, y, z, ci, roof, in_room, jitter, lf, verts, cols, uvs, uv2s, inds)
+					continue
+				# Furnaces show their fire door on the first open side.
+				var front := -1
+				if b == FURNACE:
+					for f in [5, 0, 1, 4]:
+						if vol[bi + _face_n[f * 3 + 1] * sx + _face_n[f * 3 + 2] * sz] == AIR:
+							front = f
+							break
 				for f in 6:
 					var ny := y + _face_n[f * 3]
 					if ny < 0:
 						continue
 					var ni := bi + _face_n[f * 3] + _face_n[f * 3 + 1] * sx + _face_n[f * 3 + 2] * sz
-					if ny < H and vol[ni] != AIR:
+					if ny < H and _opaque[vol[ni]] == 1:
 						continue
 					var fd: Dictionary = faces[f]
 					var shade: float = fd["shade"]
 					var kind := 0 if f == 3 else (2 if f == 2 else 1)
-					var base: Color = _pal[b * 3 + kind]
-					var start := verts.size()
+					var lay := _face_layer[b * 3 + kind]
+					if f == front:
+						lay = _front_lay
+					# How much daylight reaches the space this face looks into.
+					var day := 1.0
+					if ny < H and not in_room:
+						var nci := ci + _face_n[f * 3 + 1] + _face_n[f * 3 + 2] * pw
+						if ny <= top_y[nci]:
+							var gap := roof[nci * H + ny] - ny
+							if gap < H:
+								day = lerpf(0.24, 1.0, clampf((gap - 3) / 11.0, 0.0, 1.0))
+					# Shade underground is a little cool and blue.
+					var cool := 1.0 - day
+					var t_r := 1.0 - cool * 0.12
+					var tg := 1.0 - cool * 0.04
+					var tb := 1.0 + cool * 0.22
+					var fx := x + _face_n[f * 3 + 1]
+					var fz := z + _face_n[f * 3 + 2]
+					var lamp := 0
+					if lit_up and not glow:
+						lamp = _lf_at(lf, fx, ny, fz)
 					var corners: Array = fd["c"]
 					for k in 4:
-						var cv: Vector3i = corners[k]
-						verts.append(Vector3(x + cv.x, y + cv.y, z + cv.z))
 						var ai := (f * 4 + k) * 9
 						var s1 := _occ(vol, ni, ny, ai, sx, sz)
 						var s2 := _occ(vol, ni, ny, ai + 3, sx, sz)
+						var s3 := 1
 						var ao := 0
 						if s1 + s2 < 2:
-							ao = 3 - (s1 + s2 + _occ(vol, ni, ny, ai + 6, sx, sz))
-						var lit := (1.15 * (0.75 + 0.25 * shade) if glow else shade * jitter) * (0.55 + ao * 0.15)
-						cols.append(Color(base.r * lit, base.g * lit, base.b * lit))
+							s3 = _occ(vol, ni, ny, ai + 6, sx, sz)
+							ao = 3 - (s1 + s2 + s3)
+						if glow:
+							lits[k] = 1.15 * (0.75 + 0.25 * shade) * (0.55 + ao * 0.15)
+						else:
+							lits[k] = shade * jitter * (0.55 + ao * 0.15) * day
+						warm[k] = 0.0
+						if lamp > 0:
+							# Smooth lantern light: the open blocks around this corner.
+							var sum := float(_light_i[lamp])
+							var cnt := 1.0
+							if s1 == 0:
+								sum += _light_i[_lf_at(lf, fx + _face_ao[ai + 1], ny + _face_ao[ai], fz + _face_ao[ai + 2])]
+								cnt += 1.0
+							if s2 == 0:
+								sum += _light_i[_lf_at(lf, fx + _face_ao[ai + 4], ny + _face_ao[ai + 3], fz + _face_ao[ai + 5])]
+								cnt += 1.0
+							if s3 == 0:
+								sum += _light_i[_lf_at(lf, fx + _face_ao[ai + 7], ny + _face_ao[ai + 6], fz + _face_ao[ai + 8])]
+								cnt += 1.0
+							warm[k] = sum / cnt * (0.5 + 0.5 * shade) * (0.7 + ao * 0.1) * 1.05
+					var start := verts.size()
+					for k in 4:
+						var cv: Vector3i = corners[k]
+						var p := Vector3(x + cv.x, y + cv.y, z + cv.z)
+						verts.append(p)
+						var l := lits[k]
+						var w := warm[k]
+						cols.append(Color(minf(1.0, (l * t_r + w) * ENC), minf(1.0, (l * tg + w * 0.74) * ENC), minf(1.0, (l * tb + w * 0.46) * ENC)))
+						uvs.append(Art.face_uv(Vector3(cv), f))
+						uv2s.append(Vector2(lay, 0.0))
 					inds.append_array(PackedInt32Array([start, start + 1, start + 2, start + 2, start + 1, start + 3]))
-	return [verts, cols, inds]
+					# Grass tufts and flowers on open tops.
+					if plants and f == 3 and ny < H and vol[ni] == AIR and _plant_of[b] > 0 and y >= WATER:
+						_mesh_plant(b, x, y, z, (lits[0] + lits[1] + lits[2] + lits[3]) * 0.25, (warm[0] + warm[1] + warm[2] + warm[3]) * 0.25, t_r, tg, tb, pv, pc, puv, puv2, pi)
+	return [verts, cols, inds, uvs, uv2s, pv, pc, pi, puv, puv2]
+
+
+## A block drawn as a small model (a lantern, a chest, a workbench...).
+func _mesh_model(mid: int, vol: PackedByteArray, bi: int, x: int, y: int, z: int, _ci: int, roof: PackedInt32Array, in_room: bool, jitter: float, lf: Array, verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array, inds: PackedInt32Array) -> void:
+	const ENC := 0.64
+	var day := 1.0
+	if not in_room:
+		var gap := roof[bi] - y
+		if gap < H:
+			day = lerpf(0.24, 1.0, clampf((gap - 3) / 11.0, 0.0, 1.0))
+	var cool := 1.0 - day
+	var w := 0.0
+	if not lf.is_empty():
+		w = _light_i[_lf_at(lf, x, y, z)] * 1.05
+	var base := Vector3(x, y, z)
+	for box in _models[mid]:
+		var a: Vector3 = box[0]
+		var b: Vector3 = box[1]
+		var ls: PackedInt32Array = box[2]
+		var glow: bool = box[3]
+		for f in 6:
+			# Skip faces flat against a solid neighbour.
+			var on_edge := false
+			match f:
+				0:
+					on_edge = a.x <= 0.0
+				1:
+					on_edge = b.x >= 1.0
+				2:
+					on_edge = a.y <= 0.0
+				3:
+					on_edge = b.y >= 1.0
+				4:
+					on_edge = a.z <= 0.0
+				5:
+					on_edge = b.z >= 1.0
+			if on_edge:
+				var ny := y + _face_n[f * 3]
+				if ny < 0 or (ny < H and _opaque[vol[bi + _face_n[f * 3] + _face_n[f * 3 + 1] * H + _face_n[f * 3 + 2] * H * (CH + 2)]] == 1):
+					continue
+			var shade: float = faces[f]["shade"]
+			var kind := 0 if f == 3 else (2 if f == 2 else 1)
+			var col: Color
+			if glow:
+				var g := 1.15 * (0.8 + 0.2 * shade)
+				col = Color(minf(1.0, g * ENC), minf(1.0, g * ENC), minf(1.0, g * ENC))
+			else:
+				var l := shade * jitter * day
+				col = Color(minf(1.0, (l * (1.0 - cool * 0.12) + w) * ENC), minf(1.0, (l * (1.0 - cool * 0.04) + w * 0.74) * ENC), minf(1.0, (l * (1.0 + cool * 0.22) + w * 0.46) * ENC))
+			var cs := Art.box_face(a, b, f)
+			var start := verts.size()
+			for k in 4:
+				verts.append(base + cs[k])
+				cols.append(col)
+				uvs.append(Art.face_uv(cs[k], f))
+				uv2s.append(Vector2(ls[kind], 0.0))
+			inds.append_array(PackedInt32Array([start, start + 1, start + 2, start + 2, start + 1, start + 3]))
+
+
+## A tuft of grass, a fern, a flower or a dry bush standing on top of block b
+## (two crossed pictures that sway). Only drawn, never in the way.
+func _mesh_plant(b: int, x: int, y: int, z: int, l: float, w: float, t_r: float, tg: float, tb: float, verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array, inds: PackedInt32Array) -> void:
+	var r := _hash3(x * 3 + 1, y * 5 + 2, z * 7 + 3)
+	var kind := _plant_of[b]
+	var lay := -1
+	match kind:
+		1:
+			if r < 0.025:
+				lay = _plant_lay[4 + floori(_hash3(x, y + 9, z) * 4.0)]
+			elif r < 0.07:
+				lay = _plant_lay[2]
+			elif r < 0.3:
+				lay = _plant_lay[0]
+		2:
+			if r < 0.16:
+				lay = _plant_lay[1]
+		3:
+			if r < 0.006:
+				lay = _plant_lay[3]
+	if lay < 0:
+		return
+	const ENC := 0.64
+	var hgt := 0.55 + _hash3(x + 5, y, z + 11) * 0.35
+	var jx := (_hash3(x + 1, y, z) - 0.5) * 0.3
+	var jz := (_hash3(x, y, z + 1) - 0.5) * 0.3
+	var c := Color(minf(1.0, (l * t_r + w) * ENC), minf(1.0, (l * tg + w * 0.74) * ENC), minf(1.0, (l * tb + w * 0.46) * ENC))
+	var y1 := float(y + 1)
+	for d in 2:
+		var p0 := Vector3(x + 0.15 + jx, y1, z + (0.15 if d == 0 else 0.85) + jz)
+		var p1 := Vector3(x + 0.85 + jx, y1, z + (0.85 if d == 0 else 0.15) + jz)
+		var start := verts.size()
+		verts.append_array(PackedVector3Array([p0, p1, p0 + Vector3(0, hgt, 0), p1 + Vector3(0, hgt, 0)]))
+		cols.append_array(PackedColorArray([c, c, c, c]))
+		uvs.append_array(PackedVector2Array([Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 0)]))
+		uv2s.append_array(PackedVector2Array([Vector2(lay, 0), Vector2(lay, 0), Vector2(lay, 1), Vector2(lay, 1)]))
+		inds.append_array(PackedInt32Array([start, start + 1, start + 2, start + 2, start + 1, start + 3]))
 
 
 func _occ(vol: PackedByteArray, ni: int, ny: int, ai: int, sx: int, sz: int) -> int:
@@ -1100,7 +1444,7 @@ func _occ(vol: PackedByteArray, ni: int, ny: int, ai: int, sx: int, sz: int) -> 
 		return 1
 	if ay >= H:
 		return 0
-	return 1 if vol[ni + _face_ao[ai] + _face_ao[ai + 1] * sx + _face_ao[ai + 2] * sz] != AIR else 0
+	return _opaque[vol[ni + _face_ao[ai] + _face_ao[ai + 1] * sx + _face_ao[ai + 2] * sz]]
 
 
 ## A padded volume around a chunk from the blocks already in memory.
@@ -1121,7 +1465,7 @@ func _volume_from_world(k: Vector2i) -> PackedByteArray:
 
 ## Builds a chunk's mesh right now from the blocks in memory.
 func _mesh_main(k: Vector2i) -> void:
-	_set_mesh(k, _mesh_volume(_volume_from_world(k), k.x * CH, k.y * CH))
+	_set_mesh(k, _mesh_volume(_volume_from_world(k), k.x * CH, k.y * CH, _light_fields_for(k)))
 
 
 func _set_mesh(k: Vector2i, arr: Array) -> void:
@@ -1131,15 +1475,20 @@ func _set_mesh(k: Vector2i, arr: Array) -> void:
 		add_child(mi)
 		_chunks[k] = mi
 	var mesh := ArrayMesh.new()
-	var verts: PackedVector3Array = arr[0]
-	if verts.size() > 0:
+	for part in 2:
+		var o := part * 5
+		var verts: PackedVector3Array = arr[o]
+		if verts.size() == 0:
+			continue
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
-		arrays[Mesh.ARRAY_COLOR] = arr[1]
-		arrays[Mesh.ARRAY_INDEX] = arr[2]
+		arrays[Mesh.ARRAY_COLOR] = arr[o + 1]
+		arrays[Mesh.ARRAY_INDEX] = arr[o + 2]
+		arrays[Mesh.ARRAY_TEX_UV] = arr[o + 3]
+		arrays[Mesh.ARRAY_TEX_UV2] = arr[o + 4]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(0, _material)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _material if part == 0 else art.plant_mat)
 	mi.mesh = mesh
 
 
@@ -1259,6 +1608,7 @@ func _setup_wild() -> void:
 	var specs := [
 		[_n_cont, 0.0016, 4, 11], [_n_temp, 0.0008, 2, 23], [_n_moist, 0.0009, 2, 37],
 		[_n_hills, 0.012, 3, 41], [_n_mount, 0.0021, 3, 53], [_n_ridge, 0.0055, 2, 67],
+		[_n_cave_a, 0.035, 1, 71], [_n_cave_b, 0.035, 1, 73], [_n_cavern, 0.028, 2, 79],
 	]
 	for sp in specs:
 		var n: FastNoiseLite = sp[0]
@@ -1340,9 +1690,9 @@ func _gen_chunk(k: Vector2i, want_mesh: bool) -> Dictionary:
 	bio.resize(hw * hw)
 	for hz in hw:
 		for hx in hw:
-			var c := _column(ox - m + hx, oz - m + hz)
-			hts[hx + hz * hw] = c.x
-			bio[hx + hz * hw] = c.y
+			var col := _column(ox - m + hx, oz - m + hz)
+			hts[hx + hz * hw] = col.x
+			bio[hx + hz * hw] = col.y
 	var vol := PackedByteArray()
 	vol.resize(pw * pw * H)
 	vol.fill(AIR)
@@ -1358,7 +1708,11 @@ func _gen_chunk(k: Vector2i, want_mesh: bool) -> Dictionary:
 			var x := ox + px - 1
 			var z := oz + pz - 1
 			for y in range(h + 1):
-				vol[base + y] = _layer(b, h, y, slope, x, z)
+				var blk := _layer(b, h, y, slope, x, z)
+				if blk == STONE:
+					blk = _ore(x, y, z, h - y)
+				vol[base + y] = blk
+			_carve_column(vol, base, x, z, h)
 	# Trees, cacti and Skyglass.
 	for hz in range(1, hw - 1):
 		for hx in range(1, hw - 1):
@@ -1371,7 +1725,7 @@ func _gen_chunk(k: Vector2i, want_mesh: bool) -> Dictionary:
 			var z := oz - m + hz
 			var r := _hash3(x, 91, z)
 			var slope := maxi(maxi(absi(hts[hi + 1] - h), absi(hts[hi - 1] - h)), maxi(absi(hts[hi + hw] - h), absi(hts[hi - hw] - h)))
-			if slope > 1:
+			if slope > 1 or _carved(x, h, z, h):
 				continue
 			match b:
 				B_FOREST:
@@ -1409,7 +1763,7 @@ func _gen_chunk(k: Vector2i, want_mesh: bool) -> Dictionary:
 			while t >= 0 and vol[i + t] == AIR:
 				t -= 1
 			top.append(t)
-	var res := {"key": k, "data": c, "top": top, "chests": chests_in}
+	var res := {"key": k, "data": c, "top": top, "chests": chests_in, "lights": _find_lights(c, k)}
 	if want_mesh:
 		res["mesh"] = _mesh_volume(vol, ox, oz)
 	return res
@@ -1444,6 +1798,51 @@ func _layer(b: int, h: int, y: int, slope: int, x: int, z: int) -> int:
 			return STONE
 		return GRASS
 	return DIRT if depth < 3 else STONE
+
+
+## Stone deep enough down can hold ore: coal in clumps near the surface,
+## iron a little deeper, and rare glowing Sunstone deep inside hills and
+## mountains. Pure, so worker threads can call it.
+func _ore(x: int, y: int, z: int, depth: int) -> int:
+	if depth < 2:
+		return STONE
+	var r := _hash3(x, y + 300, z)
+	if depth >= 10 and _hash3(x >> 1, (y >> 1) + 800, z >> 1) < 0.0015 and r < 0.6:
+		return SUNSTONE
+	var cell := _hash3(x >> 2, (y >> 2) + 700, z >> 2)
+	if depth >= 4 and cell > 0.96 and r < 0.32:
+		return IRON_ORE
+	if cell < 0.07 and r < 0.38:
+		return COAL_ORE
+	return STONE
+
+
+## True where a cave runs through the ground of a column whose surface is
+## at h. Winding tunnels (they break out on hillsides, which makes cave
+## mouths) and, deeper down, wide caverns. Caves stay above the sea level
+## so they are always dry. Pure, so worker threads can call it.
+func _carved(x: int, y: int, z: int, h: int) -> bool:
+	if y < WATER + 2 or h <= WATER + 3:
+		return false
+	var depth := h - y
+	if depth < 3 and h < 16:
+		return false
+	var fy := y * 1.8
+	var a := _n_cave_a.get_noise_3d(x, fy, z)
+	if absf(a) < 0.1:
+		var b := _n_cave_b.get_noise_3d(x, fy, z)
+		if a * a + b * b < 0.01:
+			return true
+	if depth >= 6 and _n_cavern.get_noise_3d(x, y * 2.2, z) > 0.55:
+		return true
+	return false
+
+
+## Cuts the caves out of one column of a padded volume.
+func _carve_column(vol: PackedByteArray, base: int, x: int, z: int, h: int) -> void:
+	for y in range(WATER + 2, h + 1):
+		if _carved(x, y, z, h):
+			vol[base + y] = AIR
 
 
 ## Sets a block in a padded volume if (x, y, z) falls inside it.
@@ -1629,6 +2028,295 @@ func _store(res: Dictionary) -> void:
 	_ctop[k] = res["top"]
 	for ch in res["chests"]:
 		chests[ch[0]] = ch[1]
+	# Lantern light near here was worked out without these blocks.
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for l in _lights.get(k + Vector2i(dx, dz), []):
+				_lfields.erase(l)
+	var ls: Array = res.get("lights", [])
+	if ls.is_empty():
+		_lights.erase(k)
+	else:
+		_lights[k] = ls
+	if _edits.has(k):
+		_apply_edits(k)
+
+
+## Puts the saved changes back into a chunk's blocks (after it was made
+## fresh from the seed, which gives the same blocks every time).
+func _apply_edits(k: Vector2i) -> void:
+	var c: PackedByteArray = _cdata[k]
+	var top: PackedInt32Array = _ctop[k]
+	var e: Dictionary = _edits[k]
+	for i in e:
+		var b: int = e[i]
+		var old := c[i]
+		c[i] = b
+		var ci: int = i / H
+		var y: int = i % H
+		var p := Vector3i(k.x * CH + (ci & 15), y, k.y * CH + (ci >> 4))
+		if old == VENT:
+			vents.erase(p)
+		if b == VENT:
+			vents[p] = 14
+	for ci in CH * CH:
+		var t := H - 1
+		while t >= 0 and c[t + H * ci] == AIR:
+			t -= 1
+		top[ci] = t
+	_scan_lights(k)
+	# Light from these lanterns may reach chunks around this one.
+	for l in _lights.get(k, []):
+		_dirty_light_box(l, PackedByteArray(), PackedByteArray())
+
+
+# ---------------------------------------------------------------- lantern light
+
+## The light level (0..LIGHT_R) at a block from the lantern fields in lf.
+func _lf_at(lf: Array, x: int, y: int, z: int) -> int:
+	var best := 0
+	for e in lf:
+		var o: Vector3i = e[0]
+		var lx := x - o.x
+		var ly := y - o.y
+		var lz := z - o.z
+		if lx < 0 or ly < 0 or lz < 0 or lx >= LS or ly >= LS or lz >= LS:
+			continue
+		var f: PackedByteArray = e[1]
+		var v := f[ly + LS * (lx + LS * lz)]
+		if v > best:
+			best = v
+	return best
+
+
+## Light level at a point, for things that are not blocks (the hero).
+func light_level(p: Vector3) -> int:
+	var x := floori(p.x)
+	var y := floori(p.y)
+	var z := floori(p.z)
+	var lf := []
+	for l in lights_near(p, LIGHT_R + 1):
+		var lp: Vector3i = l
+		lf.append([lp - Vector3i(LIGHT_R, LIGHT_R, LIGHT_R), _light_field(lp)])
+	return _lf_at(lf, x, y, z)
+
+
+## Lanterns within r blocks (on every axis) of p, nearest first.
+func lights_near(p: Vector3, r: int) -> Array:
+	var out := []
+	var k0 := Vector2i((floori(p.x) - r) >> 4, (floori(p.z) - r) >> 4)
+	var k1 := Vector2i((floori(p.x) + r) >> 4, (floori(p.z) + r) >> 4)
+	for kz in range(k0.y, k1.y + 1):
+		for kx in range(k0.x, k1.x + 1):
+			for l in _lights.get(Vector2i(kx, kz), []):
+				var lp: Vector3i = l
+				if absf(lp.x + 0.5 - p.x) <= r and absf(lp.y + 0.5 - p.y) <= r and absf(lp.z + 0.5 - p.z) <= r:
+					out.append(lp)
+	out.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
+		return (Vector3(a) - p).length_squared() < (Vector3(b) - p).length_squared())
+	return out
+
+
+## The lantern fields that reach into chunk k.
+func _light_fields_for(k: Vector2i) -> Array:
+	var lf := []
+	if _lights.is_empty():
+		return lf
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for l in _lights.get(k + Vector2i(dx, dz), []):
+				var lp: Vector3i = l
+				if lp.x + LIGHT_R + 1 < k.x * CH or lp.x - LIGHT_R - 1 > k.x * CH + CH or lp.z + LIGHT_R + 1 < k.y * CH or lp.z - LIGHT_R - 1 > k.y * CH + CH:
+					continue
+				lf.append([lp - Vector3i(LIGHT_R, LIGHT_R, LIGHT_R), _light_field(lp)])
+	return lf
+
+
+func _light_near_chunk(k: Vector2i) -> bool:
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if _lights.has(k + Vector2i(dx, dz)):
+				return true
+	return false
+
+
+## Finds the lanterns in a chunk's blocks.
+func _find_lights(c: PackedByteArray, k: Vector2i) -> Array:
+	var out := []
+	var i := c.find(LANTERN)
+	while i != -1:
+		var ci: int = i / H
+		out.append(Vector3i(k.x * CH + (ci & 15), i % H, k.y * CH + (ci >> 4)))
+		i = c.find(LANTERN, i + 1)
+	return out
+
+
+func _scan_lights(k: Vector2i) -> void:
+	var old: Array = _lights.get(k, [])
+	for l in old:
+		_lfields.erase(l)
+	var found := _find_lights(_cdata[k], k)
+	if found.is_empty():
+		_lights.erase(k)
+	else:
+		_lights[k] = found
+
+
+## How far light from the lantern at p spreads: a flood fill that loses one
+## level per block and only passes through open blocks, so it bends round
+## corners into tunnels but never shines through rock.
+func _light_field(p: Vector3i) -> PackedByteArray:
+	var cached = _lfields.get(p)
+	if cached != null:
+		return cached
+	var o := p - Vector3i(LIGHT_R, LIGHT_R, LIGHT_R)
+	var open := PackedByteArray()
+	open.resize(LS * LS * LS)
+	for lz in LS:
+		for lx in LS:
+			var x := o.x + lx
+			var z := o.z + lz
+			var c = _cdata.get(Vector2i(x >> 4, z >> 4))
+			var base := H * ((x & 15) + ((z & 15) << 4))
+			var row := LS * (lx + LS * lz)
+			for ly in LS:
+				var y := o.y + ly
+				var v := 1
+				if y < 0:
+					v = 0
+				elif y < H and c != null:
+					v = _lpass[(c as PackedByteArray)[base + y]]
+				open[ly + row] = v
+	var f := PackedByteArray()
+	f.resize(LS * LS * LS)
+	f.fill(0)
+	var q := PackedInt32Array()
+	var ci := LIGHT_R + LS * (LIGHT_R + LS * LIGHT_R)
+	f[ci] = LIGHT_R
+	q.append(ci)
+	var steps := PackedInt32Array([1, -1, LS, -LS, LS * LS, -LS * LS])
+	var head := 0
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		var lv := f[i] - 1
+		if lv <= 0:
+			continue
+		for st in steps:
+			var ni := i + st
+			if open[ni] == 1 and f[ni] == 0:
+				f[ni] = lv
+				q.append(ni)
+	f[ci] = LIGHT_R
+	_lfields[p] = f
+	return f
+
+
+## After a block changed at p: the lanterns whose light it may have changed
+## work their light out again, and chunks whose light changed are redrawn.
+func _relight(p: Vector3i, was_lantern: bool, is_lantern: bool) -> void:
+	var k := Vector2i(p.x >> 4, p.z >> 4)
+	if was_lantern or is_lantern:
+		var arr: Array = _lights.get(k, [])
+		if was_lantern:
+			arr.erase(p)
+			_lfields.erase(p)
+		if is_lantern and not arr.has(p):
+			arr.append(p)
+		if arr.is_empty():
+			_lights.erase(k)
+		else:
+			_lights[k] = arr
+		_dirty_light_box(p, PackedByteArray(), PackedByteArray())
+	for l in lights_near(Vector3(p) + Vector3(0.5, 0.5, 0.5), LIGHT_R):
+		var lp: Vector3i = l
+		if lp == p:
+			continue
+		var d := absi(lp.x - p.x) + absi(lp.y - p.y) + absi(lp.z - p.z)
+		if d > LIGHT_R + 1:
+			continue
+		var old: PackedByteArray = _lfields.get(lp, PackedByteArray())
+		_lfields.erase(lp)
+		var now := _light_field(lp)
+		if old != now:
+			_dirty_light_box(lp, old, now)
+
+
+## Queues every loaded chunk the light box around lantern lp reaches (only
+## where old and now differ, when both are given).
+func _dirty_light_box(lp: Vector3i, old: PackedByteArray, now: PackedByteArray) -> void:
+	var o := lp - Vector3i(LIGHT_R, LIGHT_R, LIGHT_R)
+	var x0 := o.x
+	var x1 := o.x + LS - 1
+	var z0 := o.z
+	var z1 := o.z + LS - 1
+	if old.size() == now.size() and old.size() > 0:
+		# Only the part that changed.
+		x0 = 1 << 30
+		x1 = -(1 << 30)
+		z0 = 1 << 30
+		z1 = -(1 << 30)
+		for lz in LS:
+			for lx in LS:
+				var row := LS * (lx + LS * lz)
+				for ly in LS:
+					if old[row + ly] != now[row + ly]:
+						x0 = mini(x0, o.x + lx)
+						x1 = maxi(x1, o.x + lx)
+						z0 = mini(z0, o.z + lz)
+						z1 = maxi(z1, o.z + lz)
+						break
+		# A face shows the light of the block in front of it, one further.
+		x0 -= 1
+		x1 += 1
+		z0 -= 1
+		z1 += 1
+	for kz in range(z0 >> 4, (z1 >> 4) + 1):
+		for kx in range(x0 >> 4, (x1 >> 4) + 1):
+			var kk := Vector2i(kx, kz)
+			if _chunks.has(kk) and not _dirty.has(kk) and not _main_queue.has(kk):
+				_main_queue.push_front(kk)
+
+
+## How many lanterns are known (for tests).
+func light_count() -> int:
+	var n := 0
+	for k in _lights:
+		n += (_lights[k] as Array).size()
+	return n
+
+
+# ---------------------------------------------------------------- saving
+
+## Every change made to the world, ready for a save file.
+func get_edits() -> Dictionary:
+	return _edits.duplicate(true)
+
+
+## Brings back the changes from a save. Call right after generate(): the
+## island's chunks change now, wild ones as they load.
+func load_edits(edits: Dictionary) -> void:
+	_edits = {}
+	for k in edits:
+		var kk: Vector2i = k
+		var e: Dictionary = edits[k]
+		_edits[kk] = e.duplicate()
+		if not is_island_chunk(kk):
+			_modified[kk] = true
+		if _cdata.has(kk):
+			_apply_edits(kk)
+			if _chunks.has(kk):
+				_dirty[kk] = true
+			for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if _chunks.has(kk + n):
+					_dirty[kk + n] = true
+	_last_k = Vector2i(1 << 30, 0)
+	# Lantern light changes with the loaded blocks.
+	_lfields.clear()
+	for k in _lights:
+		for l in _lights[k]:
+			_dirty_light_box(l, PackedByteArray(), PackedByteArray())
+	flush_dirty()
 
 
 func _task(k: Vector2i) -> void:
@@ -1646,9 +2334,9 @@ func stream(at: Vector3, budget_ms := 4.0) -> void:
 	if ck != _center:
 		_center = ck
 		_want.clear()
-		for dz in range(-VIEW, VIEW + 1):
-			for dx in range(-VIEW, VIEW + 1):
-				if dx * dx + dz * dz <= VIEW * VIEW:
+		for dz in range(-view, view + 1):
+			for dx in range(-view, view + 1):
+				if dx * dx + dz * dz <= view * view:
 					_want.append(Vector2i(ck.x + dx, ck.y + dz))
 		_want.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 			return (a - ck).length_squared() < (b - ck).length_squared())
@@ -1663,12 +2351,21 @@ func stream(at: Vector3, budget_ms := 4.0) -> void:
 		var k: Vector2i = res["key"]
 		WorkerThreadPool.wait_for_task_completion(_pending[k])
 		_pending.erase(k)
-		if (k - _center).length_squared() > (VIEW + 2) * (VIEW + 2) and not _cdata.has(k):
+		if (k - _center).length_squared() > (view + 2) * (view + 2) and not _cdata.has(k):
 			continue
 		var touches := false
 		for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			if _modified.has(k + n) or is_island_chunk(k + n):
 				touches = true
+		if not (res["lights"] as Array).is_empty():
+			# Lanterns (in ruins): their light is worked out here, and
+			# reaches the chunks around.
+			touches = true
+			for dz in range(-1, 2):
+				for dx in range(-1, 2):
+					var nk := k + Vector2i(dx, dz)
+					if nk != k and _chunks.has(nk) and not _main_queue.has(nk):
+						_main_queue.append(nk)
 		if _modified.has(k):
 			# You changed it while it was on its way: mesh what is there now.
 			if not _main_queue.has(k):
@@ -1677,6 +2374,8 @@ func stream(at: Vector3, budget_ms := 4.0) -> void:
 		# (If something touched it early its blocks are the same as these.)
 		if not _cdata.has(k):
 			_store(res)
+		if _light_near_chunk(k):
+			touches = true
 		if touches:
 			_main_queue.append(k)
 		else:
@@ -1685,7 +2384,7 @@ func stream(at: Vector3, budget_ms := 4.0) -> void:
 	# Meshes for chunks whose blocks are known, a few per frame.
 	while not _main_queue.is_empty() and (Time.get_ticks_usec() - t0) < budget_ms * 1000.0:
 		var k: Vector2i = _main_queue.pop_front()
-		if (k - _center).length_squared() <= (VIEW + 1) * (VIEW + 1):
+		if (k - _center).length_squared() <= (view + 1) * (view + 1):
 			_mesh_main(k)
 
 	# New work for the workers, nearest first.
@@ -1707,7 +2406,7 @@ func stream(at: Vector3, budget_ms := 4.0) -> void:
 	_unload_t -= 1.0 / 60.0
 	if _unload_t <= 0.0:
 		_unload_t = 1.0
-		var far := (VIEW + 3) * (VIEW + 3)
+		var far := (view + 3) * (view + 3)
 		for k in _chunks.keys():
 			var kk: Vector2i = k
 			if is_island_chunk(kk) or (kk - _center).length_squared() <= far:
@@ -1721,8 +2420,24 @@ func stream(at: Vector3, budget_ms := 4.0) -> void:
 				continue
 			_cdata.erase(kk)
 			_ctop.erase(kk)
+			for l in _lights.get(kk, []):
+				_lfields.erase(l)
+			_lights.erase(kk)
 			if _last_k == kk:
 				_last_k = Vector2i(1 << 30, 0)
+
+
+## Changes how far the world loads and whether plants are drawn. Chunks
+## already in view are re-meshed a few per frame.
+func set_detail(new_view: int, new_plants: bool) -> void:
+	var replant := new_plants != plants
+	view = new_view
+	plants = new_plants
+	_center = Vector2i(1 << 30, 0)
+	if replant:
+		for k in _chunks.keys():
+			if not _main_queue.has(k):
+				_main_queue.append(k)
 
 
 ## How many chunks are drawn and how many are still being made.

@@ -52,6 +52,11 @@ var cam_cur := 4.6
 var first_person := false
 
 var held: Node3D
+## Shield: worn on the back, raised in front of you while blocking.
+var shield: Node3D
+var blocking := false
+var _shield_mi: MeshInstance3D
+var _shield_flash := 0.0
 var glider: Node3D
 var _wing_mats: Array = []
 var _hip_l: Node3D
@@ -89,34 +94,74 @@ func _limb(at: Vector3) -> Node3D:
 
 func _build_model() -> void:
 	var tunic := Color("2f8f83")
+	var tunic_dk := Color("246f66")
 	var skin := Color("e8b48a")
 	var hair := Color("5a3a22")
+	var hair_lt := Color("6e4a2c")
 	var leather := Color("6b4a2b")
+	var trousers := Color("3b4a5c")
+	var gold := Color("f2b84b")
 	_hip_l = _limb(Vector3(-0.12, 0.8, 0))
 	_hip_r = _limb(Vector3(0.12, 0.8, 0))
 	for hp_node in [_hip_l, _hip_r]:
-		_box(Vector3(0.17, 0.72, 0.19), Color("3b4a5c"), Vector3(0, -0.36, 0), hp_node)
+		_box(Vector3(0.17, 0.5, 0.19), trousers, Vector3(0, -0.25, 0), hp_node)
+		# Boots with a turned-down cuff and a darker sole.
+		_box(Vector3(0.19, 0.24, 0.21), Color("5a3d26"), Vector3(0, -0.6, 0.01), hp_node)
+		_box(Vector3(0.21, 0.05, 0.23), Color("7a5634"), Vector3(0, -0.47, 0.01), hp_node)
 		_box(Vector3(0.19, 0.12, 0.26), Color("4a3424"), Vector3(0, -0.74, 0.03), hp_node)
+		_box(Vector3(0.2, 0.03, 0.27), Color("2c2018"), Vector3(0, -0.795, 0.03), hp_node)
+		_box(Vector3(0.12, 0.1, 0.02), Color("4b5d72"), Vector3(0, -0.28, 0.1), hp_node)
+	# Tunic with a darker hem, a collar and a belt with a brass buckle.
 	_box(Vector3(0.46, 0.58, 0.27), tunic, Vector3(0, 1.09, 0), self)
-	_box(Vector3(0.48, 0.08, 0.29), leather, Vector3(0, 0.83, 0), self)
-	_box(Vector3(0.5, 0.1, 0.31), Color("f2b84b"), Vector3(0, 1.36, 0), self)
-	_box(Vector3(0.1, 0.32, 0.04), Color("f2b84b"), Vector3(0.14, 1.2, -0.17), self)
+	_box(Vector3(0.48, 0.1, 0.29), tunic_dk, Vector3(0, 0.78, 0), self)
+	_box(Vector3(0.48, 0.08, 0.29), leather, Vector3(0, 0.88, 0), self)
+	_box(Vector3(0.1, 0.08, 0.02), gold, Vector3(0, 0.88, 0.15), self)
+	_box(Vector3(0.05, 0.04, 0.02), Color("6b4a2b"), Vector3(0, 0.88, 0.162), self)
+	_box(Vector3(0.14, 0.16, 0.05), Color("7a5634"), Vector3(-0.16, 0.82, 0.13), self)
+	_box(Vector3(0.16, 0.12, 0.02), Color("d8efe9"), Vector3(0, 1.31, 0.14), self)
+	_box(Vector3(0.5, 0.1, 0.31), gold, Vector3(0, 1.36, 0), self)
+	_box(Vector3(0.1, 0.32, 0.04), gold, Vector3(0.14, 1.2, -0.17), self)
+	_box(Vector3(0.12, 0.1, 0.04), gold.darkened(0.15), Vector3(0.14, 1.02, -0.17), self)
+	# Head: face, eyes with whites, brows, nose and a mouth.
 	_box(Vector3(0.34, 0.34, 0.32), skin, Vector3(0, 1.6, 0), self)
+	_box(Vector3(0.08, 0.04, 0.03), skin.darkened(0.12), Vector3(0, 1.57, 0.165), self)
+	_box(Vector3(0.1, 0.02, 0.02), Color("b5715a"), Vector3(0, 1.5, 0.165), self)
+	for ex in [-0.08, 0.08]:
+		_box(Vector3(0.07, 0.06, 0.02), Color("f4f1ea"), Vector3(ex, 1.63, 0.162), self)
+		_box(Vector3(0.035, 0.06, 0.02), Color("2a2a3a"), Vector3(ex + (0.015 if ex < 0 else -0.015), 1.63, 0.168), self)
+		_box(Vector3(0.08, 0.025, 0.02), hair, Vector3(ex, 1.68, 0.166), self)
+		_box(Vector3(0.05, 0.03, 0.01), Color("e89a82"), Vector3(ex * 1.45, 1.55, 0.163), self)
+	# Hair: crown, back, side locks and a fringe.
 	_box(Vector3(0.37, 0.12, 0.35), hair, Vector3(0, 1.79, 0), self)
 	_box(Vector3(0.37, 0.22, 0.07), hair, Vector3(0, 1.66, -0.15), self)
-	_box(Vector3(0.05, 0.06, 0.02), Color("1d1d1d"), Vector3(-0.08, 1.62, 0.165), self)
-	_box(Vector3(0.05, 0.06, 0.02), Color("1d1d1d"), Vector3(0.08, 1.62, 0.165), self)
+	_box(Vector3(0.05, 0.2, 0.3), hair, Vector3(-0.18, 1.68, -0.01), self)
+	_box(Vector3(0.05, 0.2, 0.3), hair, Vector3(0.18, 1.68, -0.01), self)
+	_box(Vector3(0.24, 0.06, 0.04), hair_lt, Vector3(-0.04, 1.73, 0.16), self)
+	_box(Vector3(0.1, 0.08, 0.1), hair_lt, Vector3(0.08, 1.87, 0.04), self)
+	# Backpack with a bedroll and straps.
 	_box(Vector3(0.34, 0.4, 0.16), Color("8a6a3e"), Vector3(0, 1.12, -0.21), self)
+	_box(Vector3(0.28, 0.14, 0.04), Color("7a5a34"), Vector3(0, 1.02, -0.3), self)
 	_box(Vector3(0.36, 0.08, 0.18), leather, Vector3(0, 1.33, -0.21), self)
+	_box(Vector3(0.42, 0.12, 0.12), Color("b0453a"), Vector3(0, 1.44, -0.24), self)
+	_box(Vector3(0.43, 0.13, 0.03), Color("e6d3a8"), Vector3(0, 1.44, -0.24), self)
+	for strap_x in [-0.12, 0.12]:
+		_box(Vector3(0.05, 0.4, 0.02), leather, Vector3(strap_x, 1.12, 0.14), self)
 	_sh_l = _limb(Vector3(-0.31, 1.34, 0))
 	_sh_r = _limb(Vector3(0.31, 1.34, 0))
 	for sh in [_sh_l, _sh_r]:
-		_box(Vector3(0.13, 0.56, 0.15), tunic, Vector3(0, -0.26, 0), sh)
-		_box(Vector3(0.12, 0.12, 0.12), skin, Vector3(0, -0.58, 0), sh)
+		_box(Vector3(0.13, 0.4, 0.15), tunic, Vector3(0, -0.18, 0), sh)
+		_box(Vector3(0.14, 0.06, 0.16), tunic_dk, Vector3(0, -0.36, 0), sh)
+		_box(Vector3(0.12, 0.14, 0.14), skin, Vector3(0, -0.45, 0), sh)
+		# Leather gloves.
+		_box(Vector3(0.13, 0.13, 0.13), Color("7a5634"), Vector3(0, -0.58, 0), sh)
 	held = Node3D.new()
 	held.position = Vector3(0, -0.6, 0.05)
 	held.rotation.y = PI
 	_sh_r.add_child(held)
+
+	shield = Node3D.new()
+	shield.visible = false
+	add_child(shield)
 
 	glider = Node3D.new()
 	glider.position = Vector3(0, 2.55, 0.05)
@@ -139,28 +184,80 @@ func set_wings() -> void:
 			c.scale.x = 1.25
 
 
-## Shows the selected item in the hero's right hand.
-func set_held(item: Dictionary) -> void:
+## Shows the selected item in the hero's right hand, as its 3D model.
+func set_held(item: Dictionary, mesh: Mesh = null) -> void:
 	for c in held.get_children():
 		c.queue_free()
-	if item.is_empty():
+	if item.is_empty() or mesh == null:
 		return
-	var col: Color = item["color"]
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if item.has("block"):
-		_box(Vector3(0.15, 0.15, 0.15), col, Vector3.ZERO, held)
-	elif item.has("damage") or item.has("pick") or item["name"] == "Stick":
-		var tool := Node3D.new()
-		tool.rotation.x = -0.5
-		held.add_child(tool)
-		var handle := _box(Vector3(0.04, 0.04, 0.2), Color("7a5a34"), Vector3(0, 0, 0.05), tool)
-		if item.has("damage"):
-			_box(Vector3(0.05, 0.02, 0.5), col, Vector3(0, 0, -0.3), tool)
-			_box(Vector3(0.16, 0.04, 0.04), col, Vector3(0, 0, -0.05), tool)
-		if item.has("pick"):
-			_box(Vector3(0.32, 0.05, 0.06), col, Vector3(0, 0, -0.08), tool)
-			handle.scale.z = 1.6
+		if item["block"] == World.LANTERN:
+			# Carried by its handle, hanging a little out from the leg.
+			mi.scale = Vector3(0.55, 0.55, 0.55)
+			mi.position = Vector3(-0.06, -0.17, 0.02)
+		else:
+			# Blocks sit in the palm.
+			mi.scale = Vector3(0.26, 0.26, 0.26)
+			mi.position = Vector3(0, -0.04, -0.1)
+			mi.rotation = Vector3(0.2, 0.5, 0)
+		held.add_child(mi)
+		return
+	# Pixel-art items: the grip (lower left of the picture) is in the hand,
+	# the blade or head points forward and up, flat side out.
+	var tool: bool = item.has("damage") or item.has("pick") or item["name"] == "Stick"
+	var pivot := Node3D.new()
+	held.add_child(pivot)
+	var sc := 0.8 if tool else 0.38
+	if tool:
+		pivot.basis = Basis(Vector3(0, 0.71, -0.71), Vector3(0, 0.71, 0.71), Vector3(1, 0, 0))
+		pivot.position = Vector3(0, -0.02, -0.02)
 	else:
-		_box(Vector3(0.14, 0.14, 0.03), col, Vector3.ZERO, held)
+		pivot.basis = Basis(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0))
+		pivot.position = Vector3(0, -0.12, -0.06)
+	pivot.add_child(mi)
+	mi.scale = Vector3(sc, sc, sc)
+	if tool:
+		mi.rotation.z = -PI / 4.0
+		var grip := Vector3(-0.37, -0.37, 0)
+		mi.position = -(Basis(Vector3(0, 0, 1), -PI / 4.0) * grip) * sc
+
+
+## Shows a shield on the hero's back (or none, with null).
+func set_shield(mesh: Mesh) -> void:
+	for c in shield.get_children():
+		c.queue_free()
+	_shield_mi = null
+	shield.visible = mesh != null
+	if mesh == null:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.scale = Vector3(0.62, 0.62, 0.62)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shield.add_child(mi)
+	_shield_mi = mi
+	_place_shield(1.0)
+
+
+## A blocked hit makes the shield jolt (more for a perfect block).
+func flash_shield(perfect: bool) -> void:
+	_shield_flash = 1.0 if perfect else 0.6
+
+
+func _place_shield(k: float) -> void:
+	# On the back over the pack, or held up in front at the left hand.
+	var back_pos := Vector3(0.0, 1.12, -0.36)
+	var front_pos := Vector3(-0.12, 1.16, 0.46)
+	var to_pos := front_pos if blocking else back_pos
+	var to_rot := Vector3(0.0, 0.0, 0.0) if blocking else Vector3(0.12, PI, 0.0)
+	shield.position = shield.position.lerp(to_pos, k)
+	shield.rotation = Vector3(lerp_angle(shield.rotation.x, to_rot.x, k), lerp_angle(shield.rotation.y, to_rot.y, k), lerp_angle(shield.rotation.z, to_rot.z, k))
+	if _shield_flash > 0.0:
+		shield.position.z -= _shield_flash * 0.08
+		shield.rotation.x -= _shield_flash * 0.25
 
 
 # ---------------------------------------------------------------- helpers
@@ -222,6 +319,40 @@ func _smooth_hint() -> void:
 		game.toast("Loomstone is too smooth to climb")
 
 
+## The phone's Climb button: grab the wall in front of you, or let go.
+func toggle_climb() -> void:
+	if mode == "climb" or mode == "mantle":
+		mode = "walk"
+		vel = Vector3(-wall.x * 1.5, 0, -wall.z * 1.5)
+		return
+	if mode != "walk" or in_water:
+		return
+	var fd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var w := _snap_wall(fd)
+	if not (_wall_probe(w, 1.2) and _wall_probe(w, 0.4)):
+		game.toast("Face a wall to climb it")
+	elif _smooth(w, 1.2):
+		_smooth_hint()
+	elif exhausted:
+		game.toast("Too tired to climb")
+	else:
+		mode = "climb"
+		wall = w
+		vel = Vector3.ZERO
+
+
+## The phone's Glide button: open the glider in the air, or close it.
+func toggle_glide() -> void:
+	if mode == "glide":
+		stop_glide()
+	elif mode == "walk" and not grounded and not in_water:
+		glide_start_y = pos.y
+		glide_dist = 0.0
+		start_glide()
+	else:
+		game.toast("Jump or step off a ledge first, then open the glider")
+
+
 func use_stamina(amount: float) -> void:
 	stamina = maxf(0.0, stamina - amount)
 	stam_delay = 0.7
@@ -232,7 +363,7 @@ func use_stamina(amount: float) -> void:
 
 func start_glide() -> void:
 	if game.count("glider") <= 0:
-		game.toast("Craft a Leaf Glider (C) to glide")
+		game.toast("Craft a Leaf Glider (%s) to glide" % game.hud.prompt_key("craft"))
 		return
 	if exhausted:
 		return
@@ -253,9 +384,21 @@ func stop_glide() -> void:
 func update(dt: float, jump: bool) -> void:
 	var f := forward_flat()
 	var r := right_flat()
-	var in_f := (1 if _key(KEY_W) else 0) - (1 if _key(KEY_S) else 0)
-	var in_r := (1 if _key(KEY_D) else 0) - (1 if _key(KEY_A) else 0)
+	var in_f := float((1 if _key(KEY_W) else 0) - (1 if _key(KEY_S) else 0))
+	var in_r := float((1 if _key(KEY_D) else 0) - (1 if _key(KEY_A) else 0))
 	var shift := _key(KEY_SHIFT)
+	# The on-screen stick and Sprint button on a phone.
+	var touch = game.touch if game != null else null
+	if touch != null and touch.enabled:
+		in_f = clampf(in_f + touch.move.y, -1.0, 1.0)
+		in_r = clampf(in_r + touch.move.x, -1.0, 1.0)
+		shift = shift or touch.sprint
+	# A game controller's left stick and sprint button.
+	var pad = game.pad if game != null else null
+	if pad != null and pad.enabled:
+		in_f = clampf(in_f + pad.move.y, -1.0, 1.0)
+		in_r = clampf(in_r + pad.move.x, -1.0, 1.0)
+		shift = shift or pad.sprint
 	in_water = pos.y + 0.7 < World.WATER_SURF
 	if in_water and not _was_in_water and vel.y < -2.0:
 		game.audio.play("splash", -4.0)
@@ -296,7 +439,7 @@ func update(dt: float, jump: bool) -> void:
 	update_camera(-in_r * 0.08 if mode == "glide" else 0.0)
 
 
-func _update_climb(dt: float, r: Vector3, in_f: int, in_r: int, shift: bool, jump: bool) -> void:
+func _update_climb(dt: float, r: Vector3, in_f: float, in_r: float, shift: bool, jump: bool) -> void:
 	yaw = _yaw_of(wall)
 	var t := Vector3(-wall.z, 0, wall.x)
 	if t.dot(r) < 0.0:
@@ -338,7 +481,7 @@ func _update_climb(dt: float, r: Vector3, in_f: int, in_r: int, shift: bool, jum
 		mode = "walk"
 
 
-func _update_glide(dt: float, f: Vector3, r: Vector3, in_f: int, in_r: int, shift: bool, jump: bool) -> void:
+func _update_glide(dt: float, f: Vector3, r: Vector3, in_f: float, in_r: float, shift: bool, jump: bool) -> void:
 	var lift := world.updraft_at(pos)
 	if lift > 0.0:
 		vel.y += (lift - vel.y) * minf(1.0, 3.0 * dt)
@@ -368,9 +511,9 @@ func _update_glide(dt: float, f: Vector3, r: Vector3, in_f: int, in_r: int, shif
 		wall = w
 
 
-func _update_walk(dt: float, f: Vector3, r: Vector3, in_f: int, in_r: int, shift: bool, jump: bool) -> void:
-	var sprint := shift and grounded and in_f > 0 and not exhausted
-	var speed := (8.2 if sprint else 5.2) * (0.55 if in_water else 1.0)
+func _update_walk(dt: float, f: Vector3, r: Vector3, in_f: float, in_r: float, shift: bool, jump: bool) -> void:
+	var sprint := shift and grounded and in_f > 0 and not exhausted and not blocking
+	var speed := (8.2 if sprint else 5.2) * (0.55 if in_water else 1.0) * (0.5 if blocking else 1.0)
 	if sprint:
 		use_stamina(14.0 * dt)
 	var wish := f * in_f + r * in_r
@@ -387,7 +530,7 @@ func _update_walk(dt: float, f: Vector3, r: Vector3, in_f: int, in_r: int, shift
 	if in_water:
 		vel.y -= 7.0 * dt
 		vel.y *= pow(0.15, dt)
-		if _key(KEY_SPACE):
+		if _key(KEY_SPACE) or (game.touch != null and game.touch.jump_held) or (game.pad != null and game.pad.jump_held):
 			vel.y = minf(vel.y + 20.0 * dt, 3.2)
 	else:
 		vel.y = maxf(-45.0, vel.y - 26.0 * dt)
@@ -476,6 +619,10 @@ func animate(dt: float) -> void:
 		l_r = -s * amt
 		a_l = -s * amt * 0.9
 		a_r = s * amt * 0.9
+	if blocking and mode == "walk":
+		# Left arm up and forward, holding the shield in front.
+		a_l = -1.35
+		a_lz = 0.3
 	var k := minf(1.0, 16.0 * dt)
 	_hip_l.rotation.x += (l_l - _hip_l.rotation.x) * k
 	_hip_r.rotation.x += (l_r - _hip_r.rotation.x) * k
@@ -483,6 +630,9 @@ func animate(dt: float) -> void:
 	_sh_r.rotation.x += (a_r - _sh_r.rotation.x) * k
 	_sh_l.rotation.z += (a_lz - _sh_l.rotation.z) * k
 	_sh_r.rotation.z += (a_rz - _sh_r.rotation.z) * k
+	if shield.visible:
+		_shield_flash = maxf(0.0, _shield_flash - dt * 4.0)
+		_place_shield(minf(1.0, 18.0 * dt) if dt > 0.0 else 1.0)
 	var sw := maxf(0.0, swing_t) / 0.3
 	if sw > 0.0:
 		_sh_r.rotation.x = -1.4 - sin(sw * PI) * 1.3
