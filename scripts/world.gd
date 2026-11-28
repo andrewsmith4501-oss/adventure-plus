@@ -1308,7 +1308,9 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Arr
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var inds := PackedInt32Array()
+	var nrm := PackedVector3Array()
 	# Plants go in their own surface: only they need see-through pixels.
+	var pn := PackedVector3Array()
 	var pv := PackedVector3Array()
 	var pc := PackedColorArray()
 	var puv := PackedVector2Array()
@@ -1347,7 +1349,6 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Arr
 	var sz := H * pw
 	var lits := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	var warm := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-	const ENC := 0.64
 	for lz in CH:
 		for lx in CH:
 			var ci := (lx + 1) + (lz + 1) * pw
@@ -1368,7 +1369,7 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Arr
 				if mid >= 0:
 					if b == LANTERN and y + 1 < H and _opaque[vol[bi + 1]] == 1 and (y == 0 or vol[bi - 1] == AIR):
 						mid = _lantern_hang
-					_mesh_model(mid, vol, bi, x, y, z, ci, roof, in_room, jitter, lf, verts, cols, uvs, uv2s, inds)
+					_mesh_model(mid, vol, bi, x, y, z, ci, roof, in_room, jitter, lf, verts, cols, uvs, uv2s, inds, nrm)
 					continue
 				# Furnaces show their fire door on the first open side.
 				var front := -1
@@ -1398,11 +1399,6 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Arr
 							var gap := roof[nci * H + ny] - ny
 							if gap < H:
 								day = lerpf(0.24, 1.0, clampf((gap - 3) / 11.0, 0.0, 1.0))
-					# Shade underground is a little cool and blue.
-					var cool := 1.0 - day
-					var t_r := 1.0 - cool * 0.12
-					var tg := 1.0 - cool * 0.04
-					var tb := 1.0 + cool * 0.22
 					var fx := x + _face_n[f * 3 + 1]
 					var fz := z + _face_n[f * 3 + 2]
 					var lamp := 0
@@ -1418,10 +1414,12 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Arr
 						if s1 + s2 < 2:
 							s3 = _occ(vol, ni, ny, ai + 6, sx, sz)
 							ao = 3 - (s1 + s2 + s3)
+						# Corner occlusion (and a little jitter); the face shade
+						# comes from the normal in the shader.
 						if glow:
-							lits[k] = 1.15 * (0.75 + 0.25 * shade) * (0.55 + ao * 0.15)
+							lits[k] = (0.55 + ao * 0.15) / 1.05
 						else:
-							lits[k] = shade * jitter * (0.55 + ao * 0.15) * day
+							lits[k] = minf(1.0, jitter * (0.55 + ao * 0.15) / 1.05)
 						warm[k] = 0.0
 						if lamp > 0:
 							# Smooth lantern light: the open blocks around this corner.
@@ -1438,31 +1436,31 @@ func _mesh_volume(vol: PackedByteArray, ox: int, oz: int, lf: Array = []) -> Arr
 								cnt += 1.0
 							warm[k] = sum / cnt * (0.5 + 0.5 * shade) * (0.7 + ao * 0.1) * 1.05
 					var start := verts.size()
+					var fnv := Vector3(fd["n"])
 					for k in 4:
 						var cv: Vector3i = corners[k]
 						var p := Vector3(x + cv.x, y + cv.y, z + cv.z)
 						verts.append(p)
-						var l := lits[k]
-						var w := warm[k]
-						cols.append(Color(minf(1.0, (l * t_r + w) * ENC), minf(1.0, (l * tg + w * 0.74) * ENC), minf(1.0, (l * tb + w * 0.46) * ENC)))
+						nrm.append(fnv)
+						# Light data, not a colour: r corner occlusion, g daylight
+						# that reaches the face, b lantern light / 2, a 0 = glows.
+						cols.append(Color(lits[k], day, minf(1.0, warm[k] * 0.5), 0.0 if glow else 1.0))
 						uvs.append(Art.face_uv(Vector3(cv), f))
 						uv2s.append(Vector2(lay, 0.0))
 					inds.append_array(PackedInt32Array([start, start + 1, start + 2, start + 2, start + 1, start + 3]))
 					# Grass tufts and flowers on open tops.
 					if plants and f == 3 and ny < H and vol[ni] == AIR and _plant_of[b] > 0 and y >= WATER:
-						_mesh_plant(b, x, y, z, (lits[0] + lits[1] + lits[2] + lits[3]) * 0.25, (warm[0] + warm[1] + warm[2] + warm[3]) * 0.25, t_r, tg, tb, pv, pc, puv, puv2, pi)
-	return [verts, cols, inds, uvs, uv2s, pv, pc, pi, puv, puv2]
+						_mesh_plant(b, x, y, z, (lits[0] + lits[1] + lits[2] + lits[3]) * 0.25, (warm[0] + warm[1] + warm[2] + warm[3]) * 0.25, day, pv, pc, puv, puv2, pi, pn)
+	return [verts, cols, inds, uvs, uv2s, pv, pc, pi, puv, puv2, nrm, pn]
 
 
 ## A block drawn as a small model (a lantern, a chest, a workbench...).
-func _mesh_model(mid: int, vol: PackedByteArray, bi: int, x: int, y: int, z: int, _ci: int, roof: PackedInt32Array, in_room: bool, jitter: float, lf: Array, verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array, inds: PackedInt32Array) -> void:
-	const ENC := 0.64
+func _mesh_model(mid: int, vol: PackedByteArray, bi: int, x: int, y: int, z: int, _ci: int, roof: PackedInt32Array, in_room: bool, jitter: float, lf: Array, verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array, inds: PackedInt32Array, nrm: PackedVector3Array) -> void:
 	var day := 1.0
 	if not in_room:
 		var gap := roof[bi] - y
 		if gap < H:
 			day = lerpf(0.24, 1.0, clampf((gap - 3) / 11.0, 0.0, 1.0))
-	var cool := 1.0 - day
 	var w := 0.0
 	if not lf.is_empty():
 		w = _light_i[_lf_at(lf, x, y, z)] * 1.05
@@ -1492,19 +1490,14 @@ func _mesh_model(mid: int, vol: PackedByteArray, bi: int, x: int, y: int, z: int
 				var ny := y + _face_n[f * 3]
 				if ny < 0 or (ny < H and _opaque[vol[bi + _face_n[f * 3] + _face_n[f * 3 + 1] * H + _face_n[f * 3 + 2] * H * (CH + 2)]] == 1):
 					continue
-			var shade: float = faces[f]["shade"]
 			var kind := 0 if f == 3 else (2 if f == 2 else 1)
-			var col: Color
-			if glow:
-				var g := 1.15 * (0.8 + 0.2 * shade)
-				col = Color(minf(1.0, g * ENC), minf(1.0, g * ENC), minf(1.0, g * ENC))
-			else:
-				var l := shade * jitter * day
-				col = Color(minf(1.0, (l * (1.0 - cool * 0.12) + w) * ENC), minf(1.0, (l * (1.0 - cool * 0.04) + w * 0.74) * ENC), minf(1.0, (l * (1.0 + cool * 0.22) + w * 0.46) * ENC))
+			var col := Color(1.0 / 1.05, 1.0, 0.0, 0.0) if glow else Color(minf(1.0, jitter / 1.05), day, minf(1.0, w * 0.5), 1.0)
+			var fnv := Vector3(faces[f]["n"])
 			var cs := Art.box_face(a, b, f)
 			var start := verts.size()
 			for k in 4:
 				verts.append(base + cs[k])
+				nrm.append(fnv)
 				cols.append(col)
 				uvs.append(Art.face_uv(cs[k], f))
 				uv2s.append(Vector2(ls[kind], 0.0))
@@ -1513,7 +1506,7 @@ func _mesh_model(mid: int, vol: PackedByteArray, bi: int, x: int, y: int, z: int
 
 ## A tuft of grass, a fern, a flower or a dry bush standing on top of block b
 ## (two crossed pictures that sway). Only drawn, never in the way.
-func _mesh_plant(b: int, x: int, y: int, z: int, l: float, w: float, t_r: float, tg: float, tb: float, verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array, inds: PackedInt32Array) -> void:
+func _mesh_plant(b: int, x: int, y: int, z: int, l: float, w: float, day: float, verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array, inds: PackedInt32Array, nrm: PackedVector3Array) -> void:
 	var r := _hash3(x * 3 + 1, y * 5 + 2, z * 7 + 3)
 	var kind := _plant_of[b]
 	var lay := -1
@@ -1533,11 +1526,10 @@ func _mesh_plant(b: int, x: int, y: int, z: int, l: float, w: float, t_r: float,
 				lay = _plant_lay[3]
 	if lay < 0:
 		return
-	const ENC := 0.64
 	var hgt := 0.55 + _hash3(x + 5, y, z + 11) * 0.35
 	var jx := (_hash3(x + 1, y, z) - 0.5) * 0.3
 	var jz := (_hash3(x, y, z + 1) - 0.5) * 0.3
-	var c := Color(minf(1.0, (l * t_r + w) * ENC), minf(1.0, (l * tg + w * 0.74) * ENC), minf(1.0, (l * tb + w * 0.46) * ENC))
+	var c := Color(l, day, minf(1.0, w * 0.5), 1.0)
 	var y1 := float(y + 1)
 	for d in 2:
 		var p0 := Vector3(x + 0.15 + jx, y1, z + (0.15 if d == 0 else 0.85) + jz)
@@ -1545,6 +1537,7 @@ func _mesh_plant(b: int, x: int, y: int, z: int, l: float, w: float, t_r: float,
 		var start := verts.size()
 		verts.append_array(PackedVector3Array([p0, p1, p0 + Vector3(0, hgt, 0), p1 + Vector3(0, hgt, 0)]))
 		cols.append_array(PackedColorArray([c, c, c, c]))
+		nrm.append_array(PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP]))
 		uvs.append_array(PackedVector2Array([Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 0)]))
 		uv2s.append_array(PackedVector2Array([Vector2(lay, 0), Vector2(lay, 0), Vector2(lay, 1), Vector2(lay, 1)]))
 		inds.append_array(PackedInt32Array([start, start + 1, start + 2, start + 2, start + 1, start + 3]))
@@ -1584,6 +1577,9 @@ func _set_mesh(k: Vector2i, arr: Array) -> void:
 	var mi: MeshInstance3D = _chunks.get(k)
 	if mi == null:
 		mi = MeshInstance3D.new()
+		# Layer 2: the lights that only brighten characters near lanterns
+		# leave the blocks alone (their lantern light is baked in).
+		mi.layers = 2
 		add_child(mi)
 		_chunks[k] = mi
 	var mesh := ArrayMesh.new()
@@ -1599,6 +1595,8 @@ func _set_mesh(k: Vector2i, arr: Array) -> void:
 		arrays[Mesh.ARRAY_INDEX] = arr[o + 2]
 		arrays[Mesh.ARRAY_TEX_UV] = arr[o + 3]
 		arrays[Mesh.ARRAY_TEX_UV2] = arr[o + 4]
+		if arr.size() > 10:
+			arrays[Mesh.ARRAY_NORMAL] = arr[10 + part]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _material if part == 0 else art.plant_mat)
 	mi.mesh = mesh

@@ -17,6 +17,9 @@ var texture: Texture2DArray
 var terrain_mat: ShaderMaterial
 ## Grass tufts and flowers: the terrain shader with see-through pixels and sway.
 var plant_mat: ShaderMaterial
+## True when the world is drawn lit by the real sun (see set_lit).
+var lit := false
+var _world_shaders := {}
 var item_mat: ShaderMaterial
 var icon_mat: ShaderMaterial
 var _meshes := {}
@@ -294,17 +297,56 @@ func _init() -> void:
 	texture = Texture2DArray.new()
 	texture.create_from_images(imgs)
 	terrain_mat = ShaderMaterial.new()
-	terrain_mat.shader = _shader(TERRAIN_SHADER.replace("//CUTOUT", "").replace("//SWAY", ""))
 	terrain_mat.set_shader_parameter("tex", texture)
 	plant_mat = ShaderMaterial.new()
-	plant_mat.shader = _shader(TERRAIN_SHADER.replace("//CUTOUT", "#define CUTOUT").replace("//SWAY", "#define SWAY"))
 	plant_mat.set_shader_parameter("tex", texture)
+	set_lit(false)
 	item_mat = ShaderMaterial.new()
 	item_mat.shader = _shader(ITEM_SHADER)
 	item_mat.set_shader_parameter("tex", texture)
 	icon_mat = ShaderMaterial.new()
 	icon_mat.shader = _shader(ICON_SHADER)
 	icon_mat.set_shader_parameter("tex", texture)
+
+
+## Switches the world between the lit look (true: real sun, shadows) and
+## the cheap phone look (false). Compiled shaders are kept for switching back.
+func set_lit(on: bool) -> void:
+	if lit == on and terrain_mat.shader != null:
+		return
+	lit = on
+	var key := "lit" if on else "flat"
+	if not _world_shaders.has(key):
+		var code := TERRAIN_SHADER.replace("//LIT", "#define LIT" if on else "")
+		code = code.replace("//MODE", "render_mode cull_disabled;" if on else "render_mode unshaded, cull_disabled;")
+		_world_shaders[key] = [
+			_shader(code.replace("//CUTOUT", "").replace("//SWAY", "")),
+			_shader(code.replace("//CUTOUT", "#define CUTOUT").replace("//SWAY", "#define SWAY")),
+		]
+	terrain_mat.shader = _world_shaders[key][0]
+	plant_mat.shader = _world_shaders[key][1]
+
+
+## A material for the people and creatures: soft wrapped light, a gentle
+## sheen and a cool rim of sky light around the edges so they stand out
+## against the world. One per colour, shared.
+static var _char_mats := {}
+static var _char_shader: Shader
+
+
+static func char_mat(color: Color, glow := 0.0) -> ShaderMaterial:
+	var key := "%s/%.2f" % [color.to_html(), glow]
+	if _char_mats.has(key):
+		return _char_mats[key]
+	if _char_shader == null:
+		_char_shader = Shader.new()
+		_char_shader.code = CHAR_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = _char_shader
+	m.set_shader_parameter("albedo", color)
+	m.set_shader_parameter("glow", glow)
+	_char_mats[key] = m
+	return m
 
 
 func _shader(code: String) -> Shader:
@@ -919,34 +961,55 @@ vec3 to_linear(vec3 c) {
 }
 """
 
-## The world: unshaded, lit by the light baked into vertex colours (sun,
-## cave shade, ambient occlusion and placed lanterns) plus the lantern in the
-## hero's hand. Texture alpha: 1 normal, about 0.5 glows, near 0 is a hole.
+## The world. Each vertex carries light data, not a colour: r corner
+## occlusion, g how much daylight reaches the face (low in caves), b lantern
+## light / 2, a 0 for blocks that glow. Texture alpha: 1 normal, about 0.5
+## glows, near 0 is a hole.
+## Two looks: //LIT (high and ultra graphics) is lit by the real sun or moon
+## with shadows, soft wrapped light and sky ambient; without it (phone) the
+## light is worked out here from the data, with no shadows: cheap and flat.
 const TERRAIN_SHADER := """
 shader_type spatial;
-render_mode unshaded, cull_disabled;
+//MODE
 //CUTOUT
 //SWAY
+//LIT
 uniform sampler2DArray tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform vec3 hand_pos = vec3(0.0, -1000.0, 0.0);
 uniform float hand_strength = 0.0;
+// Phone look: the colour and strength of daylight (dim and blue at night).
+uniform vec3 sky_light : source_color = vec3(1.0);
+// Wind for the plants: direction (xz) and strength.
+uniform vec3 wind = vec3(1.0, 0.0, 0.4);
 varying flat float layer;
 varying vec3 wpos;
+varying vec3 wnrm;
+varying float vday;
+varying float lday;
 """ + SRGB + """
+float face_shade(vec3 n) {
+	if (n.y > 0.5) return 1.0;
+	if (n.y < -0.5) return 0.5;
+	return abs(n.x) > 0.5 ? 0.78 : 0.66;
+}
 void vertex() {
 	layer = UV2.x;
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 #ifdef SWAY
 	if (UV2.y > 0.5) {
-		// Plants sway a little in the wind.
-		VERTEX.x += sin(TIME * 1.7 + w.x * 0.6 + w.z * 0.4) * 0.07;
-		VERTEX.z += cos(TIME * 1.3 + w.z * 0.5 + w.x * 0.2) * 0.05;
+		// Plants bend with the wind: a slow gust rolls across the land and
+		// each blade flutters on top of it.
+		float gust = sin(dot(w.xz, wind.xz) * 0.09 - TIME * 1.6) * 0.5 + 0.5;
+		float flutter = sin(TIME * 4.3 + w.x * 1.7 + w.z * 1.1);
+		float bend = wind.y * (0.05 + gust * 0.16) + flutter * 0.035;
+		VERTEX.x += wind.x * bend + sin(TIME * 1.7 + w.x * 0.6 + w.z * 0.4) * 0.04;
+		VERTEX.z += wind.z * bend + cos(TIME * 1.3 + w.z * 0.5 + w.x * 0.2) * 0.03;
+		VERTEX.y -= abs(bend) * 0.25;
 	}
 #endif
 	wpos = w;
-	if (!OUTPUT_IS_SRGB) {
-		COLOR.rgb = to_linear(COLOR.rgb);
-	}
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vday = COLOR.g;
 }
 void fragment() {
 	vec4 t = texture(tex, vec3(UV, layer));
@@ -955,7 +1018,43 @@ void fragment() {
 		discard;
 	}
 #endif
-	vec3 light = COLOR.rgb * 1.5625;
+	float occ = COLOR.r * 1.05;
+	float day = COLOR.g;
+	float warm = COLOR.b * 2.0;
+	lday = day;
+	bool glows = COLOR.a < 0.5 || t.a < 0.75;
+	vec3 lamp = vec3(1.0, 0.74, 0.46) * warm;
+	vec3 albedo = t.rgb;
+	if (!OUTPUT_IS_SRGB) {
+		lamp = to_linear(min(lamp * 0.64, vec3(1.0))) * 1.5625;
+	}
+	// Shade underground is a little cool and blue.
+	float cool = 1.0 - day;
+	vec3 cave_tint = vec3(1.0 - cool * 0.12, 1.0 - cool * 0.04, 1.0 + cool * 0.22);
+#ifdef LIT
+	ALBEDO = albedo * cave_tint;
+#ifdef SWAY
+	ALBEDO *= 0.82;
+#endif
+	// Sky light comes mostly from above; faces under a roof get little.
+	float hemi = 0.72 + 0.28 * wnrm.y;
+	AO = clamp(occ * occ * day * hemi, 0.0, 1.0);
+	AO_LIGHT_AFFECT = 0.25;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.25;
+	EMISSION = albedo * lamp * 0.9;
+	if (glows) {
+		EMISSION = albedo * 1.6;
+	}
+#else
+	float s = face_shade(wnrm);
+	vec3 light;
+	if (glows) {
+		light = vec3(1.15 * (0.75 + 0.25 * s) * occ);
+	} else {
+		light = s * occ * day * cave_tint * mix(vec3(0.3), sky_light, day) + vec3(1.0, 0.74, 0.46) * warm;
+	}
+	light = min(light, vec3(1.5625));
 	if (t.a < 0.75) {
 		light = vec3(1.2);
 	}
@@ -963,11 +1062,47 @@ void fragment() {
 		vec3 d = hand_pos - wpos;
 		float dist = length(d);
 		float f = clamp(1.0 - dist / 9.0, 0.0, 1.0);
-		vec3 n = normalize(cross(dFdx(wpos), dFdy(wpos)));
-		float lam = 0.35 + 0.65 * abs(dot(n, d / max(dist, 0.001)));
+		float lam = 0.35 + 0.65 * abs(dot(wnrm, d / max(dist, 0.001)));
 		light += vec3(1.0, 0.62, 0.3) * hand_strength * f * f * lam;
 	}
-	ALBEDO = t.rgb * light;
+	if (!OUTPUT_IS_SRGB) {
+		light = to_linear(min(light * 0.64, vec3(1.0))) * 1.5625;
+	}
+	ALBEDO = albedo * light;
+#endif
+}
+#ifdef LIT
+void light() {
+	// Soft, painterly light that wraps a little past the edge of a face.
+	float ndl = dot(NORMAL, LIGHT);
+	float wrap = clamp((ndl + 0.35) / 1.35, 0.0, 1.0);
+	float vis = 1.0;
+	if (LIGHT_IS_DIRECTIONAL) {
+		// Caves keep the sun out even past the end of the shadow map.
+		vis = smoothstep(0.3, 0.85, lday);
+	}
+	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * wrap * vis;
+}
+#endif
+"""
+
+const CHAR_SHADER := """
+shader_type spatial;
+uniform vec3 albedo : source_color = vec3(1.0);
+uniform float glow = 0.0;
+void fragment() {
+	ALBEDO = albedo;
+	ROUGHNESS = 0.72;
+	SPECULAR = 0.3;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	EMISSION = albedo * glow + vec3(0.5, 0.6, 0.78) * rim * 0.07;
+}
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float w = smoothstep(-0.25, 0.55, ndl) * 0.8 + clamp(ndl * 0.5 + 0.5, 0.0, 1.0) * 0.2;
+	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * w * 0.72;
+	vec3 hv = normalize(LIGHT + VIEW);
+	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * pow(max(dot(NORMAL, hv), 0.0), 28.0) * 0.12 * max(ndl, 0.0);
 }
 """
 
@@ -1020,84 +1155,99 @@ void fragment() {
 }
 """
 
-## Water: blocky moving ripples, glints and more cover at a low angle.
+## Water: rolling waves with sky reflections and a sun glint, clear and
+## green-blue in the shallows, deep blue further out, with foam where it
+## meets the land. //DEPTH (lit graphics) reads the depth of what is under
+## the water for the shallows, foam and a refracted view of the bottom.
 const WATER_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
-uniform vec3 deep : source_color = vec3(0.12, 0.38, 0.64);
-uniform vec3 shallow : source_color = vec3(0.24, 0.58, 0.80);
+//DEPTH
+uniform vec3 deep : source_color = vec3(0.06, 0.26, 0.48);
+uniform vec3 shallow : source_color = vec3(0.16, 0.62, 0.70);
 uniform vec3 horizon : source_color = vec3(0.70, 0.86, 1.0);
+uniform vec3 sky_top : source_color = vec3(0.30, 0.58, 0.94);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.95, 0.86);
+uniform vec3 sun_dir = vec3(0.4, 0.75, 0.5);
+uniform float daylight = 1.0;
+#ifdef DEPTH
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+#endif
 varying vec3 wpos;
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec2 q = floor(wpos.xz * 4.0) / 4.0;
-	float w = sin(q.x * 0.9 + TIME * 1.1) * sin(q.y * 0.7 - TIME * 0.8);
-	w += 0.5 * sin((q.x + q.y) * 1.6 + TIME * 1.9);
-	w += 0.35 * sin(q.x * 2.7 - q.y * 1.9 - TIME * 2.6);
-	vec3 col = mix(deep, shallow, clamp(0.5 + 0.28 * w, 0.0, 1.0));
-	float g = hash(floor(wpos.xz * 4.0) + floor(TIME * 1.5) * 17.0);
-	col += vec3(0.55) * step(0.988, g) * smoothstep(0.2, 1.0, w);
-	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
-	float fres = pow(1.0 - clamp(abs(v.y), 0.0, 1.0), 3.0);
-	col = mix(col, horizon, fres * 0.55);
-	ALBEDO = col;
-	ALPHA = mix(0.66, 0.93, fres);
-}
-"""
-
-## Sky: a soft gradient, a square sun and drifting blocky clouds.
-const SKY_SHADER := """
-shader_type sky;
-uniform vec3 top_color : source_color = vec3(0.36, 0.62, 0.96);
-uniform vec3 horizon_color : source_color = vec3(0.70, 0.86, 1.0);
-uniform vec3 ground_color : source_color = vec3(0.55, 0.68, 0.78);
-uniform vec3 sun_dir = vec3(0.4, 0.75, 0.5);
-uniform float clouds = 1.0;
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453);
 }
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
-	float a = hash(i);
-	float b = hash(i + vec2(1.0, 0.0));
-	float c = hash(i + vec2(0.0, 1.0));
-	float d = hash(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-void sky() {
-	vec3 d = EYEDIR;
-	float t = d.y;
-	vec3 col = mix(horizon_color, top_color, pow(clamp(t, 0.0, 1.0), 0.55));
-	if (t < 0.0) {
-		col = mix(horizon_color, ground_color, clamp(-t * 4.0, 0.0, 1.0));
-	}
+// Height of the waves (a few rolling swells plus small chop).
+float waves(vec2 p, float t) {
+	float h = sin(p.x * 0.35 + t * 0.9) * 0.5 + sin(p.y * 0.28 - t * 0.7) * 0.5;
+	h += sin((p.x + p.y) * 0.7 + t * 1.6) * 0.25;
+	h += (vnoise(p * 1.3 + vec2(t * 0.6, t * 0.4)) - 0.5) * 0.7;
+	h += (vnoise(p * 3.1 - vec2(t * 0.9, -t * 0.5)) - 0.5) * 0.3;
+	return h;
+}
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float t = TIME;
+	vec2 p = wpos.xz;
+	float e = 0.15;
+	float h0 = waves(p, t);
+	vec3 n = normalize(vec3(h0 - waves(p + vec2(e, 0.0), t), e * 6.0, h0 - waves(p + vec2(0.0, e), t)));
+	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
+	float dist = length(CAMERA_POSITION_WORLD - wpos);
+	// Waves flatten out in the distance so they don't shimmer.
+	n = normalize(mix(n, vec3(0.0, 1.0, 0.0), smoothstep(30.0, 140.0, dist)));
+	float ndv = clamp(dot(n, v), 0.0, 1.0);
+	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+	vec3 r = reflect(-v, n);
+	vec3 sky = mix(horizon, sky_top, pow(clamp(r.y, 0.0, 1.0), 0.6));
+	vec3 body = mix(shallow, deep, 0.65) * daylight;
+	float alpha = 0.9;
+	float foam = 0.0;
+#ifdef DEPTH
+	float dz = texture(depth_tex, SCREEN_UV).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 ndc = vec3(SCREEN_UV, dz) * 2.0 - 1.0;
+#else
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, dz);
+#endif
+	vec4 vp = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	vp.xyz /= vp.w;
+	float under = max(0.0, -vp.z - (-VERTEX.z));
+	// How deep the water is along the view, roughly in blocks.
+	float depth_k = clamp(under / 5.0, 0.0, 1.0);
+	body = mix(shallow, deep, smoothstep(0.0, 1.0, depth_k)) * daylight;
+	vec2 ruv = SCREEN_UV + n.xz * 0.025 * clamp(under, 0.0, 1.0);
+	vec3 bottom = textureLod(screen_tex, ruv, 0.0).rgb;
+	body = mix(bottom * mix(vec3(0.7, 0.95, 0.95), deep * 2.0, depth_k), body, smoothstep(0.0, 0.9, depth_k * 0.85 + 0.15));
+	alpha = 1.0;
+	// Foam lines where the water meets the land, drawn in little squares to
+	// match the blocks.
+	vec2 q = floor(p * 8.0) / 8.0;
+	float edge = 1.0 - smoothstep(0.0, 0.18, under);
+	float band = step(0.72, fract(under * 3.0 - t * 0.4 + vnoise(q * 1.7) * 0.6)) * (1.0 - smoothstep(0.1, 0.45, under));
+	foam = clamp(edge * 0.75 + band * 0.35, 0.0, 1.0) * step(0.4, vnoise(q * 3.0 + t * 0.3) + edge * 0.5);
+#endif
+	vec3 col = mix(body, sky * mix(0.25, 1.0, daylight), fres);
+	// Sun glint (bright enough to bloom).
 	vec3 s = normalize(sun_dir);
-	float sd = dot(d, s);
-	vec3 ta = normalize(cross(s, vec3(0.0, 1.0, 0.0)));
-	vec3 tb = cross(ta, s);
-	vec2 q = vec2(dot(d, ta), dot(d, tb));
-	if (sd > 0.0) {
-		float m = max(abs(q.x), abs(q.y));
-		col = mix(col, vec3(1.0, 0.97, 0.86), step(m, 0.045));
-		col += vec3(1.0, 0.88, 0.65) * pow(max(sd, 0.0), 48.0) * 0.3;
-	}
-	if (t > 0.015 && clouds > 0.0) {
-		vec2 uv = d.xz / t * 26.0 + vec2(TIME * 0.35, TIME * 0.12);
-		vec2 cell = floor(uv / 3.0);
-		float n = vnoise(cell * 0.11) * 0.65 + vnoise(cell * 0.31 + 7.0) * 0.35;
-		float c = step(0.56, n);
-		float under = step(0.56, vnoise((cell + vec2(0.0, 1.0)) * 0.11) * 0.65 + vnoise((cell + vec2(0.0, 1.0)) * 0.31 + 7.0) * 0.35);
-		vec3 cloud = mix(vec3(0.86, 0.9, 0.96), vec3(1.0), under);
-		float fade = smoothstep(0.015, 0.22, t);
-		col = mix(col, cloud, c * fade * 0.92);
-	}
-	COLOR = col;
+	float glint = pow(max(dot(r, s), 0.0), 420.0) * 6.0 + pow(max(dot(r, s), 0.0), 40.0) * 0.25;
+	col += sun_color * glint * smoothstep(-0.05, 0.1, s.y);
+	// Sparkles that catch the light in little squares.
+	float g = hash(floor(p * 4.0) + floor(t * 1.5) * 17.0);
+	col += vec3(0.5) * step(0.993, g) * smoothstep(0.2, 1.0, h0) * daylight;
+	col = mix(col, vec3(0.92, 0.96, 1.0) * mix(0.3, 0.9, daylight), foam * 0.8);
+	ALBEDO = col;
+	ALPHA = mix(alpha, 0.96, fres);
 }
 """
+
+
