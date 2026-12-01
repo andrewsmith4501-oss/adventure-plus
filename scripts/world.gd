@@ -218,6 +218,10 @@ var _n_cavern := FastNoiseLite.new()
 ## Every block the player (or a puzzle) changed since the world was made:
 ## Vector2i chunk -> {index in the chunk: block}. This is what a save keeps.
 var _edits := {}
+## Settlements, dens and camps worked out so far: "kind:gx:gz" -> site
+## (or {} where there is none). Shared by worker threads, so locked.
+var _site_cache := {}
+var _site_mutex := Mutex.new()
 var _rng := RandomNumberGenerator.new()
 var _material: Material
 # Lookup tables for meshing on worker threads (read only once built).
@@ -383,6 +387,12 @@ func flush_dirty() -> void:
 	for k in _dirty.keys():
 		_mesh_main(k)
 	_dirty.clear()
+
+
+## True once the chunk holding this column has been made (so looking at
+## its blocks is cheap).
+func chunk_ready(x: int, z: int) -> bool:
+	return _cdata.has(Vector2i(x >> 4, z >> 4))
 
 
 func is_island_chunk(k: Vector2i) -> bool:
@@ -1860,6 +1870,7 @@ func _gen_chunk(k: Vector2i, want_mesh: bool) -> Dictionary:
 					if r > 0.996:
 						_stamp_skyglass(vol, ox, oz, x, h, z)
 	var chests_in: Array = []
+	_stamp_sites(vol, ox, oz, chests_in)
 	_stamp_ruins(vol, ox, oz, chests_in)
 	_stamp_sky_isles(vol, ox, oz, chests_in)
 	# The chunk's own blocks and column tops, out of the padded volume.
@@ -2020,6 +2031,8 @@ func _stamp_ruins(vol: PackedByteArray, ox: int, oz: int, chests_in: Array) -> v
 				continue
 			if rx > -48 and rz > -48 and rx < W + 48 and rz < D + 48:
 				continue
+			if near_town(rx, rz, 40.0):
+				continue
 			var col := _column(rx, rz)
 			if col.y == B_SEA or col.x <= WATER + 1 or col.x > 42:
 				continue
@@ -2132,6 +2145,521 @@ func _stamp_sky_isles(vol: PackedByteArray, ox: int, oz: int, chests_in: Array) 
 						_vset(vol, ox, oz, x, y, z, GRASS if y == top else (DIRT if y >= top - 2 else STONE))
 			_stamp_oak(vol, ox, oz, cx - 2, top, cz - 1, 4)
 			_add_chest(vol, ox, oz, Vector3i(cx + 1, top + 1, cz + 1), "skyisle", chests_in)
+
+
+# ---------------------------------------------------------------- settlements
+
+## Where people live, and where monsters do. Like the ruins, every kind of
+## site has a grid: each cell may hold one, at a spot picked from the seed,
+## so the same towns are in the same places every game, and worker threads
+## can stamp them into any chunk without asking anyone.
+##   capital: a walled royal town, the seat of a kingdom (one in some 480-block squares)
+##   village: a ring of houses round a hearth and a job board
+##   den:     a rock mound full of monsters, with a chest at the back
+##   camp:    tents of the Knotless cult, with a chest and a note
+const SITE_CELL := {"capital": 480, "village": 144, "den": 112, "camp": 176}
+const SITE_CHANCE := {"capital": 0.8, "village": 0.62, "den": 0.55, "camp": 0.42}
+## How far each kind reaches from its centre (blocks), for stamping.
+const SITE_REACH := {"capital": 33, "village": 23, "den": 7, "camp": 11}
+## Flat ground radius and the blend ring around it.
+const SITE_FLAT := {"capital": [26, 7], "village": [17, 5], "camp": [7, 3]}
+## The peoples of Tessaren and the biomes they live in.
+const CULTURE_OF := {B_PLAINS: "hearth", B_FOREST: "hearth", B_DESERT: "sun", B_BADLANDS: "sun", B_TAIGA: "frost", B_PEAKS: "frost"}
+const SITE_KINDS := ["capital", "village", "den", "camp"]
+
+
+## Distance from a point to the handmade island's square.
+static func _island_dist(x: float, z: float) -> float:
+	var dx := maxf(maxf(-x, x - W), 0.0)
+	var dz := maxf(maxf(-z, z - D), 0.0)
+	return sqrt(dx * dx + dz * dz)
+
+
+## The site of this kind in grid cell (gx, gz), or {} if there is none.
+## Pure and cached, so worker threads can call it.
+func site_info(kind: String, gx: int, gz: int) -> Dictionary:
+	var ck := "%s:%d:%d" % [kind, gx, gz]
+	_site_mutex.lock()
+	var got = _site_cache.get(ck)
+	_site_mutex.unlock()
+	if got != null:
+		return got
+	var s := _make_site(kind, gx, gz)
+	_site_mutex.lock()
+	_site_cache[ck] = s
+	_site_mutex.unlock()
+	return s
+
+
+func _make_site(kind: String, gx: int, gz: int) -> Dictionary:
+	var salt: int = {"capital": 900, "village": 910, "den": 920, "camp": 930}[kind]
+	if _hash3(gx, salt, gz) > SITE_CHANCE[kind]:
+		return {}
+	var cell: int = SITE_CELL[kind]
+	var pad: int = SITE_REACH[kind] + 4
+	var cx := gx * cell + pad + floori(_hash3(gx, salt + 1, gz) * float(cell - 2 * pad))
+	var cz := gz * cell + pad + floori(_hash3(gx, salt + 2, gz) * float(cell - 2 * pad))
+	var keep_off: float = {"capital": 150.0, "village": 75.0, "den": 45.0, "camp": 70.0}[kind]
+	if _island_dist(cx, cz) < keep_off:
+		return {}
+	var col := _column(cx, cz)
+	var h := col.x
+	if col.y == B_SEA or h <= WATER + 2:
+		return {}
+	# Towns and camps need fairly level, dry ground; dens sit anywhere on land.
+	var ring: float = {"capital": 24.0, "village": 14.0, "den": 4.0, "camp": 7.0}[kind]
+	var spread: int = {"capital": 10, "village": 7, "den": 8, "camp": 5}[kind]
+	var top_h: int = {"capital": 32, "village": 36, "den": 44, "camp": 38}[kind]
+	if h > top_h:
+		return {}
+	var lo := h
+	var hi := h
+	for i in 8:
+		var a := TAU * i / 8.0
+		var c2 := _column(cx + roundi(sin(a) * ring), cz + roundi(cos(a) * ring))
+		if c2.y == B_SEA or c2.x <= WATER + 1:
+			return {}
+		lo = mini(lo, c2.x)
+		hi = maxi(hi, c2.x)
+	if hi - lo > spread:
+		return {}
+	# Keep out of each other's way: villages give way to capitals, and
+	# dens and camps to both.
+	if kind != "capital" and near_town(cx, cz, 95.0 if kind == "village" else 60.0, kind == "village"):
+		return {}
+	if kind == "den" and _near_kind("camp", cx, cz, 40.0):
+		return {}
+	var culture: String = CULTURE_OF.get(col.y, "hearth")
+	var s := {"kind": kind, "key": "%s_%d_%d" % [kind, gx, gz], "x": cx, "z": cz, "h": h,
+		"culture": culture, "biome": BIOMES[col.y], "reach": SITE_REACH[kind], "seed": floori(_hash3(gx, salt + 3, gz) * 65535.0)}
+	var dirs := [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]
+	match kind:
+		"village":
+			s["houses"] = _village_houses(cx, cz, s["seed"])
+		"capital":
+			s["houses"] = _capital_houses(cx, cz)
+		"den", "camp":
+			s["dir"] = dirs[floori(_hash3(gx, salt + 4, gz) * 3.999)]
+	return s
+
+
+## True if a capital (or, unless only_capitals, a village) is within r of (x, z).
+func near_town(x: int, z: int, r: float, only_capitals := false) -> bool:
+	if _near_kind("capital", x, z, r):
+		return true
+	return not only_capitals and _near_kind("village", x, z, r)
+
+
+func _near_kind(kind: String, x: int, z: int, r: float) -> bool:
+	var cell: int = SITE_CELL[kind]
+	var reach: float = r + SITE_REACH[kind]
+	for gz in range(floori((z - reach) / float(cell)), floori((z + reach) / float(cell)) + 1):
+		for gx in range(floori((x - reach) / float(cell)), floori((x + reach) / float(cell)) + 1):
+			var s := site_info(kind, gx, gz)
+			if not s.is_empty() and Vector2(s["x"] - x, s["z"] - z).length() < r:
+				return true
+	return false
+
+
+## Every site whose centre is within r of p, nearest first.
+func sites_near(p: Vector3, r: float) -> Array:
+	var out: Array = []
+	if on_island(p) and _island_dist(p.x, p.z) + r < 40.0:
+		return out
+	for kind in SITE_KINDS:
+		var cell: int = SITE_CELL[kind]
+		for gz in range(floori((p.z - r) / cell), floori((p.z + r) / cell) + 1):
+			for gx in range(floori((p.x - r) / cell), floori((p.x + r) / cell) + 1):
+				var s := site_info(kind, gx, gz)
+				if s.is_empty():
+					continue
+				var d := Vector2(s["x"] - p.x, s["z"] - p.z).length()
+				if d < r:
+					out.append(s)
+	out.sort_custom(func(a, b) -> bool: return Vector2(a["x"] - p.x, a["z"] - p.z).length() < Vector2(b["x"] - p.x, b["z"] - p.z).length())
+	return out
+
+
+## Houses round a village hearth: [x0, z0, w, d, door] with the door on the
+## side facing the hearth (0 north, 1 south, 2 west, 3 east).
+func _village_houses(cx: int, cz: int, sd: int) -> Array:
+	var n := 4 + sd % 4
+	var out: Array = []
+	var rr := 11.5 if n < 6 else 12.5
+	for i in n:
+		var a := TAU * i / n + _hash3(sd, i, 41) * 0.4
+		var w := 5 if _hash3(sd, i, 42) < 0.5 else 7
+		var d := 5 if _hash3(sd, i, 43) < 0.6 else 6
+		var hx := cx + roundi(sin(a) * rr)
+		var hz := cz + roundi(cos(a) * rr)
+		var dx := cx - hx
+		var dz := cz - hz
+		var door := (3 if dx > 0 else 2) if absi(dx) > absi(dz) else (1 if dz > 0 else 0)
+		out.append([hx - w / 2, hz - d / 2, w, d, door])
+	return out
+
+
+## Houses inside a capital's walls (the keep is separate).
+func _capital_houses(cx: int, cz: int) -> Array:
+	var out: Array = []
+	for z in [-7, 1, 9]:
+		out.append([cx - 19, cz + z, 6, 5, 3])
+		out.append([cx + 14, cz + z, 6, 5, 2])
+	out.append([cx - 13, cz + 15, 6, 5, 0])
+	out.append([cx + 8, cz + 15, 6, 5, 0])
+	return out
+
+
+## Stamps every site that reaches into this chunk.
+func _stamp_sites(vol: PackedByteArray, ox: int, oz: int, chests_in: Array) -> void:
+	for kind in SITE_KINDS:
+		var cell: int = SITE_CELL[kind]
+		var reach: int = SITE_REACH[kind] + 2
+		for gz in range(floori((oz - reach) / float(cell)), floori((oz + CH + reach) / float(cell)) + 1):
+			for gx in range(floori((ox - reach) / float(cell)), floori((ox + CH + reach) / float(cell)) + 1):
+				var s := site_info(kind, gx, gz)
+				if s.is_empty():
+					continue
+				var sx: int = s["x"]
+				var sz: int = s["z"]
+				if sx + reach < ox - 1 or sx - reach > ox + CH or sz + reach < oz - 1 or sz - reach > oz + CH:
+					continue
+				match kind:
+					"village":
+						_stamp_village(vol, ox, oz, s, chests_in)
+					"capital":
+						_stamp_capital(vol, ox, oz, s, chests_in)
+					"den":
+						_stamp_den(vol, ox, oz, s, chests_in)
+					"camp":
+						_stamp_camp(vol, ox, oz, s, chests_in)
+
+
+## The ground blocks of each people's towns: [top, below, paving].
+const TOWN_GROUND := {
+	"hearth": [GRASS, DIRT, DIRT],
+	"sun": [SAND, SAND, BRICKS],
+	"frost": [SNOW, DIRT, STONE],
+}
+
+
+## Levels the ground of a site to height h within radius r, blending back
+## to the land over a ring, and clears trees and hills off it.
+func _level(vol: PackedByteArray, ox: int, oz: int, cx: int, cz: int, h: int, r: int, ring: int, top: int, below: int) -> void:
+	var reach := r + ring
+	for z in range(maxi(oz - 1, cz - reach), mini(oz + CH, cz + reach) + 1):
+		for x in range(maxi(ox - 1, cx - reach), mini(ox + CH, cx + reach) + 1):
+			var d := Vector2(x - cx, z - cz).length()
+			if d > reach:
+				continue
+			var nat := _column(x, z).x
+			var th := h
+			if d > r:
+				th = roundi(lerpf(h, nat, smoothstep(0.0, 1.0, (d - r) / float(ring))))
+			for y in range(mini(nat, th) - 3, th + 1):
+				_vset(vol, ox, oz, x, y, z, top if y == th else (below if y >= th - 2 else STONE))
+			for y in range(th + 1, maxi(nat, th) + 13):
+				_vset(vol, ox, oz, x, y, z, AIR)
+
+
+## A box of one block from (x0, y0, z0) to (x1, y1, z1), inclusive.
+func _vbox(vol: PackedByteArray, ox: int, oz: int, x0: int, y0: int, z0: int, x1: int, y1: int, z1: int, b: int) -> void:
+	for z in range(maxi(z0, oz - 1), mini(z1, oz + CH) + 1):
+		for x in range(maxi(x0, ox - 1), mini(x1, ox + CH) + 1):
+			for y in range(y0, y1 + 1):
+				_vset(vol, ox, oz, x, y, z, b)
+
+
+## A house of the given people. Walls 3 high, a door facing `door`, windows,
+## a roof, a lantern inside and a workbench (or a furnace in the south).
+func _stamp_house(vol: PackedByteArray, ox: int, oz: int, hs: Array, h: int, culture: String, chest_key := "", chests_in: Array = []) -> void:
+	var x0: int = hs[0]
+	var z0: int = hs[1]
+	var w: int = hs[2]
+	var d: int = hs[3]
+	var door: int = hs[4]
+	var x1 := x0 + w - 1
+	var z1 := z0 + d - 1
+	if x1 + 2 < ox - 1 or x0 - 2 > ox + CH or z1 + 2 < oz - 1 or z0 - 2 > oz + CH:
+		return
+	var wall := PLANKS
+	var post := LOG
+	var floor_b := PLANKS
+	match culture:
+		"sun":
+			wall = CLAY
+			post = BRICKS
+			floor_b = BRICKS
+		"frost":
+			wall = LOG
+			post = PLANKS
+	_vbox(vol, ox, oz, x0, h, z0, x1, h, z1, floor_b)
+	_vbox(vol, ox, oz, x0, h + 1, z0, x1, h + 6, z1, AIR)
+	for y in range(h + 1, h + 4):
+		for z in range(z0, z1 + 1):
+			for x in range(x0, x1 + 1):
+				var ex := x == x0 or x == x1
+				var ez := z == z0 or z == z1
+				if not (ex or ez):
+					continue
+				_vset(vol, ox, oz, x, y, z, post if ex and ez else wall)
+	# Windows in the middle of the long walls, at eye height.
+	var mx := (x0 + x1) / 2
+	var mz := (z0 + z1) / 2
+	for wnd in [[mx, z0, 0], [mx, z1, 1], [x0, mz, 2], [x1, mz, 3]]:
+		if wnd[2] != door:
+			_vset(vol, ox, oz, wnd[0], h + 2, wnd[1], AIR)
+	# The door, two high, and a lantern on the wall outside it.
+	var dp: Vector2i = [Vector2i(mx, z0), Vector2i(mx, z1), Vector2i(x0, mz), Vector2i(x1, mz)][door]
+	var out: Vector2i = [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)][door]
+	_vset(vol, ox, oz, dp.x, h + 1, dp.y, AIR)
+	_vset(vol, ox, oz, dp.x, h + 2, dp.y, AIR)
+	_vset(vol, ox, oz, dp.x + out.x, h, dp.y + out.y, floor_b)
+	# Roof.
+	match culture:
+		"sun":
+			_vbox(vol, ox, oz, x0, h + 4, z0, x1, h + 4, z1, PLANKS)
+			for z in range(z0, z1 + 1):
+				for x in range(x0, x1 + 1):
+					if (x == x0 or x == x1 or z == z0 or z == z1) and (x + z) % 2 == 0:
+						_vset(vol, ox, oz, x, h + 5, z, CLAY)
+		_:
+			var roof := THATCH if culture == "hearth" else PLANKS
+			var i := 0
+			while x0 - 1 + i <= x1 + 1 - i and z0 - 1 + i <= z1 + 1 - i:
+				var y := h + 4 + i
+				var top := x0 + i >= x1 - i or z0 + i >= z1 - i
+				var b := SNOW if culture == "frost" and top else roof
+				for z in range(z0 - 1 + i, z1 + 2 - i):
+					for x in range(x0 - 1 + i, x1 + 2 - i):
+						var edge := x == x0 - 1 + i or x == x1 + 1 - i or z == z0 - 1 + i or z == z1 + 1 - i
+						if edge or i == 0 or top:
+							_vset(vol, ox, oz, x, y, z, b if edge or top else roof)
+				i += 1
+	# Inside: a lantern in a corner away from the door, and a workbench or furnace.
+	var inner := [Vector2i(x0 + 1, z0 + 1), Vector2i(x1 - 1, z0 + 1), Vector2i(x0 + 1, z1 - 1), Vector2i(x1 - 1, z1 - 1)]
+	var far: Vector2i = inner[0]
+	var fd := -1.0
+	for c in inner:
+		var dd := Vector2(c - dp).length()
+		if dd > fd:
+			fd = dd
+			far = c
+	_vset(vol, ox, oz, far.x, h + 1, far.y, LANTERN)
+	for c in inner:
+		if c != far and Vector2(c - dp).length() > 1.5:
+			_vset(vol, ox, oz, c.x, h + 1, c.y, FURNACE if culture == "sun" else WORKBENCH)
+			break
+	if chest_key != "":
+		var cp := Vector2i(mx, mz) - out
+		if Vector2(cp - dp).length() < 1.5:
+			cp = Vector2i(mx, mz)
+		_add_chest(vol, ox, oz, Vector3i(cp.x, h + 1, cp.y), chest_key, chests_in)
+
+
+## The heart of a town: a fire pit, the job board and lantern posts.
+func _stamp_hearth(vol: PackedByteArray, ox: int, oz: int, s: Dictionary, h: int, chests_in: Array) -> void:
+	var cx: int = s["x"]
+	var cz: int = s["z"]
+	for v in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+		_vset(vol, ox, oz, cx + v.x, h + 1, cz + v.y, BRICKS if s["culture"] != "frost" else STONE)
+	_vset(vol, ox, oz, cx, h + 1, cz, LANTERN)
+	# The job board, where townsfolk pin work for passing Menders.
+	var bp := Vector3i(cx + 4, h + 1, cz - 4)
+	_add_chest(vol, ox, oz, bp, "tablet:board_" + str(s["key"]), chests_in)
+	_vset(vol, ox, oz, bp.x, bp.y, bp.z, TABLET)
+	for c in [Vector2i(-5, -5), Vector2i(5, 5), Vector2i(-5, 5), Vector2i(5, -5)]:
+		_vset(vol, ox, oz, cx + c.x, h + 1, cz + c.y, LOG)
+		_vset(vol, ox, oz, cx + c.x, h + 2, cz + c.y, LANTERN)
+
+
+## A paved path from (ax, az) to (bx, bz).
+func _pave(vol: PackedByteArray, ox: int, oz: int, ax: int, az: int, bx: int, bz: int, h: int, b: int) -> void:
+	var n := maxi(absi(bx - ax), absi(bz - az))
+	for i in n + 1:
+		var t := float(i) / maxf(1.0, n)
+		_vset(vol, ox, oz, roundi(lerpf(ax, bx, t)), h, roundi(lerpf(az, bz, t)), b)
+
+
+func _stamp_village(vol: PackedByteArray, ox: int, oz: int, s: Dictionary, chests_in: Array) -> void:
+	var cx: int = s["x"]
+	var cz: int = s["z"]
+	var h: int = s["h"]
+	var g: Array = TOWN_GROUND[s["culture"]]
+	_level(vol, ox, oz, cx, cz, h, SITE_FLAT["village"][0], SITE_FLAT["village"][1], g[0], g[1])
+	for z in range(cz - 5, cz + 6):
+		for x in range(cx - 5, cx + 6):
+			if Vector2(x - cx, z - cz).length() < 5.3:
+				_vset(vol, ox, oz, x, h, z, g[2])
+	var houses: Array = s["houses"]
+	for i in houses.size():
+		var hs: Array = houses[i]
+		var dp: Vector2i = [Vector2i(hs[0] + hs[2] / 2, hs[1] - 1), Vector2i(hs[0] + hs[2] / 2, hs[1] + hs[3]), Vector2i(hs[0] - 1, hs[1] + hs[3] / 2), Vector2i(hs[0] + hs[2], hs[1] + hs[3] / 2)][hs[4]]
+		_pave(vol, ox, oz, cx, cz, dp.x, dp.y, h, g[2])
+	for i in houses.size():
+		_stamp_house(vol, ox, oz, houses[i], h, s["culture"], "village" if i == 0 else "", chests_in)
+	_stamp_hearth(vol, ox, oz, s, h, chests_in)
+
+
+## A capital: brick walls with corner towers and a gate, the royal keep
+## with its throne, houses, market stalls and the town hearth.
+func _stamp_capital(vol: PackedByteArray, ox: int, oz: int, s: Dictionary, chests_in: Array) -> void:
+	var cx: int = s["x"]
+	var cz: int = s["z"]
+	var h: int = s["h"]
+	var g: Array = TOWN_GROUND[s["culture"]]
+	_level(vol, ox, oz, cx, cz, h, SITE_FLAT["capital"][0], SITE_FLAT["capital"][1], g[0], g[1])
+	var wall_b := CLAY if s["culture"] == "sun" else BRICKS
+	# Streets: a cross from the gate to the keep, and round the hearth.
+	_vbox(vol, ox, oz, cx - 1, h, cz - 8, cx + 1, h, cz + 22, g[2])
+	_vbox(vol, ox, oz, cx - 18, h, cz - 1, cx + 18, h, cz + 1, g[2])
+	_vbox(vol, ox, oz, cx - 4, h, cz - 4, cx + 4, h, cz + 4, g[2])
+	# The town wall, 6 high with crenellations, and the south gate.
+	var R := 22
+	for z in range(cz - R, cz + R + 1):
+		for x in range(cx - R, cx + R + 1):
+			if absi(x - cx) != R and absi(z - cz) != R:
+				continue
+			if x + 2 < ox - 1 or x - 2 > ox + CH or z + 2 < oz - 1 or z - 2 > oz + CH:
+				continue
+			for y in range(h - 2, h + 7):
+				_vset(vol, ox, oz, x, y, z, wall_b)
+			if (x + z) % 2 == 0:
+				_vset(vol, ox, oz, x, h + 7, z, wall_b)
+	_vbox(vol, ox, oz, cx - 1, h + 1, cz + R, cx + 1, h + 4, cz + R, AIR)
+	_vset(vol, ox, oz, cx - 2, h + 5, cz + R + 1, LANTERN)
+	_vset(vol, ox, oz, cx + 2, h + 5, cz + R + 1, LANTERN)
+	_vset(vol, ox, oz, cx - 3, h + 1, cz + R + 1, FLAG)
+	_vset(vol, ox, oz, cx + 3, h + 1, cz + R + 1, FLAG)
+	# Corner towers, hollow, 11 high, with a lantern and a flag on top.
+	for c in [Vector2i(-R, -R), Vector2i(R, -R), Vector2i(-R, R), Vector2i(R, R)]:
+		var tx: int = cx + c.x
+		var tz: int = cz + c.y
+		for z in range(tz - 2, tz + 3):
+			for x in range(tx - 2, tx + 3):
+				var edge := absi(x - tx) == 2 or absi(z - tz) == 2
+				for y in range(h - 2, h + 11):
+					_vset(vol, ox, oz, x, y, z, wall_b if edge or y <= h or y == h + 10 else AIR)
+		_vset(vol, ox, oz, tx, h + 11, tz, FLAG)
+		_vset(vol, ox, oz, tx + 1, h + 11, tz + 1, LANTERN)
+		_vset(vol, ox, oz, tx, h + 1, tz, LANTERN)
+	# The keep: a great hall north of the hearth with a throne at the back.
+	var kx0 := cx - 7
+	var kx1 := cx + 7
+	var kz0 := cz - 19
+	var kz1 := cz - 8
+	if not (kx1 + 2 < ox - 1 or kx0 - 2 > ox + CH or kz1 + 2 < oz - 1 or kz0 - 2 > oz + CH):
+		_vbox(vol, ox, oz, kx0, h, kz0, kx1, h, kz1, PLANKS)
+		for z in range(kz0, kz1 + 1):
+			for x in range(kx0, kx1 + 1):
+				var edge := x == kx0 or x == kx1 or z == kz0 or z == kz1
+				for y in range(h + 1, h + 10):
+					_vset(vol, ox, oz, x, y, z, wall_b if edge or y == h + 9 else AIR)
+				if edge and (x + z) % 2 == 0:
+					_vset(vol, ox, oz, x, h + 10, z, wall_b)
+				var corner := (x == kx0 or x == kx1) and (z == kz0 or z == kz1)
+				if edge and not corner and y_window(x, z, kx0, kz0):
+					_vset(vol, ox, oz, x, h + 5, z, AIR)
+		_vbox(vol, ox, oz, cx - 1, h + 1, kz1, cx + 1, h + 3, kz1, AIR)
+		# A red carpet of clay to the throne, a raised dais and banners.
+		_vbox(vol, ox, oz, cx - 1, h, kz0 + 2, cx + 1, h, kz1 - 1, CLAY)
+		_vbox(vol, ox, oz, cx - 2, h + 1, kz0 + 1, cx + 2, h + 1, kz0 + 2, wall_b)
+		_vset(vol, ox, oz, cx, h + 2, kz0 + 1, LOOMVEIN)
+		_vset(vol, ox, oz, cx - 2, h + 2, kz0 + 1, FLAG)
+		_vset(vol, ox, oz, cx + 2, h + 2, kz0 + 1, FLAG)
+		for z in [kz0 + 4, kz1 - 3]:
+			_vset(vol, ox, oz, kx0 + 1, h + 1, z, LANTERN)
+			_vset(vol, ox, oz, kx1 - 1, h + 1, z, LANTERN)
+		_add_chest(vol, ox, oz, Vector3i(kx1 - 1, h + 1, kz0 + 1), "keep", chests_in)
+	# Market stalls either side of the gate road.
+	for sx in [cx - 6, cx + 4]:
+		var sz := cz + 9
+		if sx + 3 < ox - 1 or sx - 1 > ox + CH or sz + 3 < oz - 1 or sz - 1 > oz + CH:
+			continue
+		for c in [Vector2i(0, 0), Vector2i(2, 0), Vector2i(0, 2), Vector2i(2, 2)]:
+			_vbox(vol, ox, oz, sx + c.x, h + 1, sz + c.y, sx + c.x, h + 2, sz + c.y, LOG)
+		_vbox(vol, ox, oz, sx - 1, h + 3, sz - 1, sx + 3, h + 3, sz + 3, THATCH if s["culture"] != "frost" else PLANKS)
+		_vset(vol, ox, oz, sx + 1, h + 1, sz + 1, CHEST_OPEN)
+	var houses: Array = s["houses"]
+	for hs in houses:
+		_stamp_house(vol, ox, oz, hs, h, s["culture"])
+	_stamp_hearth(vol, ox, oz, s, h, chests_in)
+
+
+## Windows along the keep's walls, every third block.
+static func y_window(x: int, z: int, kx0: int, kz0: int) -> bool:
+	return (x - kx0) % 3 == 2 or (z - kz0) % 3 == 2
+
+
+## A monster den: a mound of rock with a dark room inside and a chest at
+## the back. Its monsters come out when someone gets close (see realm.gd).
+func _stamp_den(vol: PackedByteArray, ox: int, oz: int, s: Dictionary, chests_in: Array) -> void:
+	var cx: int = s["x"]
+	var cz: int = s["z"]
+	var h: int = s["h"]
+	var dir: Vector2i = s["dir"]
+	var shell := STONE
+	match s["biome"]:
+		"desert":
+			shell = SAND
+		"badlands":
+			shell = CLAY
+	for z in range(cz - 6, cz + 7):
+		for x in range(cx - 6, cx + 7):
+			var d := Vector2(x - cx, z - cz).length()
+			if d > 5.8:
+				continue
+			var mh := roundi((1.0 - (d / 6.0) * (d / 6.0)) * 6.0 + (_hash3(x, 77, z) - 0.5) * 1.5)
+			var nat := _column(x, z).x
+			for y in range(mini(nat, h) - 1, h + mh + 1):
+				_vset(vol, ox, oz, x, y, z, STONE if y <= h else shell)
+			for y in range(h + mh + 1, h + mh + 12):
+				_vset(vol, ox, oz, x, y, z, AIR)
+			if d < 3.3:
+				for y in range(h + 1, h + 4):
+					_vset(vol, ox, oz, x, y, z, AIR)
+	# The way in, two wide and three high, out to the edge of the mound.
+	var side := Vector2i(dir.y, dir.x)
+	for i in range(2, 8):
+		for j in [0, 1]:
+			var x: int = cx + dir.x * i + side.x * j
+			var z: int = cz + dir.y * i + side.y * j
+			for y in range(h + 1, h + 4):
+				_vset(vol, ox, oz, x, y, z, AIR)
+			_vset(vol, ox, oz, x, h, z, STONE)
+	_add_chest(vol, ox, oz, Vector3i(cx - dir.x * 2, h + 1, cz - dir.y * 2), "den", chests_in)
+
+
+## A camp of the Knotless: three red tents round a fire, banners with a cut
+## thread, a chest and a note left on a slab.
+func _stamp_camp(vol: PackedByteArray, ox: int, oz: int, s: Dictionary, chests_in: Array) -> void:
+	var cx: int = s["x"]
+	var cz: int = s["z"]
+	var h: int = s["h"]
+	_level(vol, ox, oz, cx, cz, h, SITE_FLAT["camp"][0], SITE_FLAT["camp"][1], DIRT, DIRT)
+	for t in 3:
+		var a := TAU * t / 3.0 + float(s["seed"] % 7)
+		var tx := cx + roundi(sin(a) * 5.0)
+		var tz := cz + roundi(cos(a) * 5.0)
+		for i in 3:
+			for z in range(tz - 1, tz + 2):
+				if i < 2:
+					_vset(vol, ox, oz, tx - 2 + i, h + 1 + i, z, CLAY)
+					_vset(vol, ox, oz, tx + 2 - i, h + 1 + i, z, CLAY)
+				else:
+					_vset(vol, ox, oz, tx, h + 3, z, CLAY)
+	for v in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+		_vset(vol, ox, oz, cx + v.x, h + 1, cz + v.y, STONE)
+	_vset(vol, ox, oz, cx, h + 1, cz, LANTERN)
+	_vset(vol, ox, oz, cx - 3, h + 1, cz + 2, LOG)
+	_vset(vol, ox, oz, cx + 3, h + 1, cz - 2, LOG)
+	_vset(vol, ox, oz, cx + 2, h + 1, cz + 3, FLAG)
+	_vset(vol, ox, oz, cx - 2, h + 1, cz - 3, FLAG)
+	var dir: Vector2i = s["dir"]
+	_add_chest(vol, ox, oz, Vector3i(cx + dir.x * 2, h + 1, cz + dir.y * 2), "camp", chests_in)
+	var note := Vector3i(cx + dir.x * 2 + dir.y, h + 1, cz + dir.y * 2 + dir.x)
+	_add_chest(vol, ox, oz, note, "tablet:knotless_%d" % (int(s["seed"]) % 4), chests_in)
+	_vset(vol, ox, oz, note.x, note.y, note.z, TABLET)
 
 
 ## Blocks for a chunk that isn't loaded yet, made right now (used when

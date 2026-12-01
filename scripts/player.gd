@@ -273,7 +273,7 @@ func set_held(item: Dictionary, mesh: Mesh = null) -> void:
 		return
 	# Pixel-art items: the grip (lower left of the picture) is in the hand,
 	# the blade or head points forward and up, flat side out.
-	var tool: bool = item.has("damage") or item.has("pick") or item["name"] == "Stick"
+	var tool: bool = item.has("damage") or item.has("pick") or item.has("axe") or item["name"] == "Stick"
 	var pivot := Node3D.new()
 	held.add_child(pivot)
 	var sc := 0.8 if tool else 0.38

@@ -53,6 +53,17 @@ const ENTRIES := {
 	"ruin_taiga_2": ["Winter Count", "Each notch is a winter since the Stilling. Someone kept count for a long time. Two hundred and sixty-one notches, then nothing."],
 	"ruin_peaks_0": ["Deepkin Door Marker", "Runes of the Deepkin, the stone-folk of the Frostspine: Our halls are sealed until the Loom turns again. We are not dead. We are waiting. Knock three times when the threads are tied."],
 	"ruin_peaks_1": ["Duun's Watch", "A closed eye in a square, carved over the pass: The Deep Warden keeps the secrets of the stone and the names of the dead. Ask him nothing you do not want to know."],
+	"people_hearth": ["The Hearthfolk", "The people of the green lands keep Hessa's hearth in every village: a fire that is never let go out, with a job board beside it where anyone in need pins a note. Their kingdoms are small and old, and their monarchs still keep the Loomwrights' custom of welcoming any Mender as a guest."],
+	"people_sun": ["The Sunwrought", "The forge-folk of the dunes and the badlands swear their oaths on Sunstone and build in clay and brick. They held the Knotless for nine days at the Red Cliffs. Their Dominions are ruled by a Sun-Queen or Sun-King, who must keep a forge burning in the palace with their own hands."],
+	"people_frost": ["The Frostfolk", "Hunters and trappers of the Frostpine Wilds. Take one, leave two, is Ilvy's law in the pines, and they keep it. Every Jarldom traded furs with the Deepkin for iron until the stone-folk sealed their halls. They say the wolves turned pale and cruel the year the Spires went dark."],
+	"kingdoms": ["The Crowns of Tessaren", "When the Loomwrights vanished at the Stilling, the land had no one left to keep the threads. Kings, queens and jarls raised walls instead. Every realm has its capital and its keep, and every monarch pays well for a Mender's help against the dens and the Knotless camps that spread as the Fray grows."],
+	"fraylings": ["Fraylings", "At night, where the weave is thin, loose threads gather into something like a person and drift toward anything warm. A Frayling is not alive, and it is not quite dead: it is a hole in the world that remembers having a shape. Morning light pulls them apart. What is left is a Frayed Thread."],
+	"frayed_beasts": ["Frayed Beasts", "Skitters in the dunes, Rime Wolves in the pines, Rustback Husks in the badlands, Bramble Brutes in the deep woods. The Weavers made guardians for every land. When the Knotless cut their threads, their minds unravelled like the Thornlings', and the worst of them gathered into dens."],
+	"knotless_camps": ["The Knotless Camps", "The cult of Caedrith is not only in Hearthvale. Their camps of red tents are scattered over every land, guarded by Cutters in pale masks and led by a Shearbearer. They cut thread from the land itself and carry it away. Nobody knows where."],
+	"knotless_0": ["A Knotless Note", "Orders to the camp: Cut every thread you can find that ties a living thing to a place. A tree to its hill, a sheep to its field, a family to its hearth. When nothing is tied, nothing can be held. That is freedom. Bring the cut thread to the Hollow Spire by midwinter. - S."],
+	"knotless_1": ["A Cutter's Letter", "Mother, I know you burned my letters. I'm writing anyway. The Shearbearer says the Last Knot is choking the world, and when we cut it, every village will be free of the Fray. I have seen the Fray. Mother, I think he is right. I think."],
+	"knotless_2": ["Shearbearer's Tally", "Threads taken this moon: seven from the pines, eleven from the dunes, two from a village hearth (the fire went out on its own; they blamed us anyway). The Mender in Hearthvale worries Sable. It does not worry me. One Mender cannot retie the world."],
+	"knotless_3": ["A Torn Map", "A map of the wild lands, cut into strips. One strip survives: six Spires in a ring around a great dark loom, each marked with a cut thread, and in the middle, in a careful hand: Here he waits."],
 	"ruin_peaks_2": ["Spire of Stone", "A Loomwright survey stone: The Spire of Stone stands somewhere in these peaks, its Thread Node still held tight by the Deepkin. Of all six, it fell last. Perhaps it has not fallen at all."],
 }
 
@@ -157,7 +168,7 @@ func learn(id: String, quiet := false) -> bool:
 
 
 func is_lore_tablet(key: String) -> bool:
-	return TABLETS.has(key) or key.begins_with("ruin_")
+	return TABLETS.has(key) or key.begins_with("ruin_") or key.begins_with("knotless_")
 
 
 func tablet_lines(key: String) -> Array:
@@ -174,6 +185,8 @@ func tablet_speaker(key: String) -> String:
 		return "Ruin inscription"
 	if key.begins_with("sanc_"):
 		return "Sanctum carving"
+	if key.begins_with("knotless_"):
+		return "Knotless note"
 	return "Loomwright carving"
 
 

@@ -317,7 +317,7 @@ func _handle_trigger(right: bool, down: bool) -> void:
 			game.set("_deny_warned", false)
 	elif not down:
 		game.block_held = false
-	elif game.sel_item().has("block"):
+	elif game.sel_item().has("block") or game.sel_item().has("food"):
 		game.place_block()
 	else:
 		game.block_held = true

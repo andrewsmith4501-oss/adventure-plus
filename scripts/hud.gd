@@ -454,7 +454,7 @@ func _build_start_screen() -> void:
 		["Space", "Jump. In the air: open or close the glider. On a wall: leap up"],
 		["Shift", "Sprint. On a wall or glider: let go"],
 		["Left click", "Hold to break a block, click to attack"],
-		["Right click", "Place the selected block"],
+		["Right click", "Place the selected block, or eat the food in your hand"],
 		["1 to 9, wheel", "Choose a hotbar slot"],
 		["F", "Talk, read, use, open, push a crate"],
 		["Q", "Switch the quest shown on screen"],
