@@ -230,6 +230,12 @@ func _init() -> void:
 			var d: Vector3i = game.world.sanctum["door"][0]
 			check(game.world.get_b(d.x, d.y, d.z) == World.AIR, "door blocks gone")
 			check(game.lore.guards.size() == 3, "three guardians")
+			var inside := true
+			for e in game.lore.guards:
+				inside = inside and game.world.in_sanctum(e.pos) and e.pos.y < World.SANC_FY + 3.0
+			check(inside, "guardians stand inside the Heart of the Knot, not on the hill")
+			var tg = game.lore.target()
+			check(tg != null and Vector3(tg).distance_to(Vector3(game.world.sanctum["node"])) < 1.5, "the compass points at the Node once the door opens")
 			var n: Vector3i = game.world.sanctum["node"]
 			check(game.world.get_b(n.x - 1, n.y, n.z) == World.LOOMDOOR, "the Node is caged")
 			tp(Vector3(d.x + 0.5, d.y, d.z - 2.0), 0.0 + PI, -0.25)],
@@ -338,6 +344,10 @@ func _init() -> void:
 			new_game()
 			game.apply_save(mid)
 			check(game.lore.guards.size() == 3, "guardians back after loading mid-fight")
+			var back_inside := true
+			for e in game.lore.guards:
+				back_inside = back_inside and game.world.in_sanctum(e.pos)
+			check(back_inside, "guardians come back inside the Sanctum after loading")
 			check(game.lore.path == "knotless", "knotless path saved")],
 		[2, func() -> void:
 			print("RESULT fails=%d" % fails)

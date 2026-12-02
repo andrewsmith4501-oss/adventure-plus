@@ -438,8 +438,10 @@ func _spawn_guards() -> void:
 		e.guardian = true
 		e.hp = 8
 		game.add_child(e)
-		e.pos = at
-		e.place_on_ground(game.world)
+		# Stand them on the Heart of the Knot's floor. (Dropping them from the
+		# sky put them on the grass roof of the hill, outside the Sanctum.)
+		e.pos = Vector3(at.x, World.SANC_FY, at.z)
+		e.position = e.pos
 		game.enemies.append(e)
 		game._add_shadow(e, 0.5)
 		guards.append(e)
@@ -518,6 +520,10 @@ func target():
 		return Vector3(World.SHRINE_X0 - 5, World.SHRINE_FY, (World.SHRINE_Z0 + World.SHRINE_Z1) / 2.0)
 	if not d.has("sable") or not d.has("choice"):
 		return sable.pos
+	if d.has("hymn"):
+		# Through the door: the Node at the back of the Heart of the Knot.
+		var n: Vector3i = g.world.sanctum["node"]
+		return Vector3(n) + Vector3(0.5, 0, 0.5)
 	return Vector3((World.SANC_X0 + World.SANC_X1) / 2.0 + 0.5, World.SANC_FY, World.SANC_Z0 - 4)
 
 
