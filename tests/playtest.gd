@@ -336,15 +336,18 @@ func _init() -> void:
 		[60, func():
 			shot("27_caches_hud")
 			# The inventory: move a stack to the pack and back, split one, bin one.
-			var first = game.slots[0]
+			var first = game.slots[0].duplicate()
 			game._toggle_inventory()
 			check(game.hud.screens["inv"].visible, "inventory screen opens")
 			game._inv_click(0, MOUSE_BUTTON_LEFT, false)
 			check(game.slots[0] == null and game.cursor != null, "picked up hotbar slot 1")
-			game._inv_click(20, MOUSE_BUTTON_LEFT, false)
-			check(game.slots[20] == first and game.cursor == null, "put it in the pack")
-			game._inv_click(20, MOUSE_BUTTON_LEFT, true)
-			check(game.slots[20] == null and game.slots[0] == first, "shift-click moves it back to the hotbar")
+			var free := 35
+			while game.slots[free] != null:
+				free -= 1
+			game._inv_click(free, MOUSE_BUTTON_LEFT, false)
+			check(game.slots[free] == first and game.cursor == null, "put it in the pack")
+			game._inv_click(free, MOUSE_BUTTON_LEFT, true)
+			check(game.slots[free] == null and game.slots[0] == first, "shift-click moves it back to the hotbar")
 			var bricks := -1
 			for i in game.slots.size():
 				if game.slots[i] != null and game.slots[i]["id"] == "bricks":
