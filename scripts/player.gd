@@ -45,6 +45,8 @@ var wind := Vector3.ZERO
 var _was_in_water := false
 var _step_i := 0
 var _smooth_warned := false
+## Set once the "press Climb" hint has been shown this session.
+var _climb_hinted := false
 
 # Camera.
 var cam_yaw := PI * 0.75
@@ -385,23 +387,35 @@ func _smooth_hint() -> void:
 		game.toast("Loomstone is too smooth to climb")
 
 
-## The phone's Climb button: grab the wall in front of you, or let go.
+## True when a ladder hangs on the wall in direction w, in reach.
+func _ladder_ahead(w: Vector3) -> bool:
+	for y_off in [0.4, 1.2]:
+		if world.block_at(Vector3(pos.x + w.x * (hw + 0.25), pos.y + y_off, pos.z + w.z * (hw + 0.25))) == World.LADDER:
+			return true
+	return false
+
+
+## The Climb button (R, controller Y, or Climb on a phone): grab the wall in
+## front of you, or let go. Walls are never climbed without it. It works on
+## the ground, mid-jump, and while gliding into a cliff.
 func toggle_climb() -> void:
 	if mode == "climb" or mode == "mantle":
 		mode = "walk"
 		vel = Vector3(-wall.x * 1.5, 0, -wall.z * 1.5)
 		return
-	if mode != "walk" or in_water:
+	if (mode != "walk" and mode != "glide") or in_water:
 		return
 	var fd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var w := _snap_wall(fd)
-	if not (_wall_probe(w, 1.2) and _wall_probe(w, 0.4)):
+	var ladder := _ladder_ahead(w)
+	if not ladder and not (_wall_probe(w, 1.2) and _wall_probe(w, 0.4)):
 		game.toast("Face a wall to climb it")
-	elif _smooth(w, 1.2):
-		_smooth_hint()
-	elif exhausted:
+	elif not ladder and _smooth(w, 1.2):
+		game.toast("Loomstone is too smooth to climb")
+	elif exhausted and not ladder:
 		game.toast("Too tired to climb")
 	else:
+		stop_glide()
 		mode = "climb"
 		wall = w
 		vel = Vector3.ZERO
@@ -570,13 +584,8 @@ func _update_glide(dt: float, f: Vector3, r: Vector3, in_f: float, in_r: float, 
 	glide_dist += Vector2(vel.x, vel.z).length() * dt
 	if glide_start_y - pos.y > 12.0 and glide_dist > 20.0:
 		game.complete("glide")
-	var w := _snap_wall(f)
 	if grounded or in_water or jump or shift or exhausted:
 		stop_glide()
-	elif in_f > 0 and _wall_probe(w, 1.2) and not _smooth(w, 1.2):
-		stop_glide()
-		mode = "climb"
-		wall = w
 
 
 func _update_walk(dt: float, f: Vector3, r: Vector3, in_f: float, in_r: float, shift: bool, jump: bool) -> void:
@@ -625,18 +634,18 @@ func _update_walk(dt: float, f: Vector3, r: Vector3, in_f: float, in_r: float, s
 	if landed < -16.0 and not in_water:
 		game.hurt_player(ceili((-landed - 16.0) / 3.5), null)
 		game.toast("Ouch, a hard landing")
-	# Walking into a wall two blocks tall starts a climb.
+	# Walls are only climbed when you press the Climb button (toggle_climb),
+	# but walking into a ladder still takes you up it.
 	if wish.length_squared() > 0.01 and not in_water:
 		var wd := wish.normalized()
 		var w := _snap_wall(wd)
-		if exhausted and world.block_at(Vector3(pos.x + w.x * (hw + 0.25), pos.y + 0.4, pos.z + w.z * (hw + 0.25))) != World.LADDER:
-			return
-		if _wall_probe(w, 1.2) and _wall_probe(w, 0.4) and wd.dot(w) > 0.6 and _smooth(w, 1.2):
-			_smooth_hint()
-		elif _wall_probe(w, 1.2) and _wall_probe(w, 0.4) and wd.dot(w) > 0.6:
+		if wd.dot(w) > 0.6 and _ladder_ahead(w):
 			mode = "climb"
 			wall = w
 			vel = Vector3.ZERO
+		elif not _climb_hinted and grounded and wd.dot(w) > 0.6 and _wall_probe(w, 1.2) and _wall_probe(w, 0.4) and not _smooth(w, 1.2):
+			_climb_hinted = true
+			game.toast("Press %s to climb" % game.hud.prompt_key("climb"))
 
 
 # ---------------------------------------------------------------- visuals

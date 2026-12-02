@@ -32,11 +32,11 @@ The game runs on Android phones as an app. You need an APK (the Android app file
 
 | On screen | Action |
 | --- | --- |
-| Left thumb, bottom left | Move (the stick appears where you touch). Walk into a tall wall to climb it |
+| Left thumb, bottom left | Move (the stick appears where you touch) |
 | Drag on the right side | Look around |
 | Jump | Jump. On a wall: leap up. Hold in water to swim up |
 | Glide | In the air: open the glider. Tap again to close it |
-| Climb | Grab the wall you're facing, or let go |
+| Climb | Grab the wall you're facing (on the ground, mid-jump or gliding into it), or let go. Walls are only climbed when you press it; ladders you just walk up |
 | Sprint | Hold to sprint |
 | Hit | Hold to break a block, tap to attack |
 | Place | Place the selected block where the crosshair aims |
@@ -89,7 +89,8 @@ What the web version does differently:
 | Key | Action |
 | --- | --- |
 | Mouse | Look around (the camera orbits behind your character) |
-| W A S D | Move. Walk into a tall wall to climb it |
+| W A S D | Move |
+| R | Climb: grab the wall you're facing (on the ground, mid-jump or gliding into it), or let go. Walls are only climbed when you press it; ladders you just walk up |
 | Space | Jump. In the air: open or close the glider. On a wall: leap up |
 | Shift | Sprint. On a wall or glider: let go |
 | Left click | Hold to break a block, click to attack |
@@ -117,7 +118,7 @@ Any Xbox, PlayStation or Switch controller works (USB or Bluetooth, on a compute
 | A / Cross | Jump. In the air: open or close the glider. On a wall: leap up. Moves dialogue on |
 | B / Circle | Hold to sprint. On a wall or glider: let go. In menus: back |
 | X / Square | Talk, read, use, open a chest, push a crate |
-| Y / Triangle | Grab the wall in front of you, or let go |
+| Y / Triangle | Climb: grab the wall in front of you (also mid-jump or gliding), or let go |
 | RT / R2 | Hold to break a block, press to attack |
 | LT / L2 | Place the selected block. With anything else in hand, hold to raise your shield |
 | LB, RB / L1, R1 | Choose a hotbar slot |
