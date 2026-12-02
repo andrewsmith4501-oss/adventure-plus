@@ -1885,6 +1885,12 @@ func _interaction() -> Dictionary:
 		elif lore.is_lore_tablet(key):
 			text = "F  Read the carving"
 		return {"text": text, "do": func() -> void: _read_tablet(key)}
+	if b == World.LOOMDOOR and not lore.guards_done and world.sanctum.has("veil"):
+		var v: Array = world.sanctum["veil"]
+		var a: Vector3i = v[0]
+		var c: Vector3i = v[1]
+		if bp.x >= a.x and bp.x <= c.x and bp.y >= a.y and bp.y <= c.y and bp.z >= a.z and bp.z <= c.z:
+			return {"text": "A cage of threads holds the Thread Node. Defeat the guardians", "do": lore.use_node}
 	if b == World.NODE:
 		var which: String = world.nodes.get(bp, "hollow")
 		if which == "sanctum":

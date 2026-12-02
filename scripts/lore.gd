@@ -454,7 +454,15 @@ func _check_guards() -> void:
 		if e.alive:
 			return
 	guards_done = true
-	# Clear the cage, but not the Node in the middle of it.
+	_clear_cage()
+	var n: Vector3i = game.world.sanctum["node"]
+	game.audio.play_at("door", Vector3(n) + Vector3(0.5, 0.5, 0.5), 2.0, 0.0)
+	game.complete("guardians")
+	game.toast("The cage of threads around the Node falls away")
+
+
+## Clears the cage, but not the Node in the middle of it.
+func _clear_cage() -> void:
 	var v: Array = game.world.sanctum["veil"]
 	var n: Vector3i = game.world.sanctum["node"]
 	var a: Vector3i = v[0]
@@ -462,14 +470,14 @@ func _check_guards() -> void:
 	for y in range(a.y, b.y + 1):
 		for z in range(a.z, b.z + 1):
 			for x in range(a.x, b.x + 1):
-				if Vector3i(x, y, z) != n:
+				if Vector3i(x, y, z) != n and game.world.get_b(x, y, z) == World.LOOMDOOR:
 					game.world.set_block(x, y, z, World.AIR)
-	game.audio.play_at("door", Vector3(n) + Vector3(0.5, 0.5, 0.5), 2.0, 0.0)
-	game.complete("guardians")
-	game.toast("The cage of threads around the Node falls away")
 
 
 func node_prompt() -> String:
+	if not guards_done:
+		return "The guardians' threads still bind the Node. Defeat them first"
+
 	if node_done:
 		return ""
 	if path == "knotless" and game.count("shears") > 0:
@@ -478,7 +486,10 @@ func node_prompt() -> String:
 
 
 func use_node() -> void:
-	if node_done or not guards_done:
+	if node_done:
+		return
+	if not guards_done:
+		game.toast("The cage holds while the guardians stand. Defeat all three")
 		return
 	if not game.done.has("choice"):
 		game.toast("The Node is cold under your hands. Someone at the Stilling Stones knows why")
@@ -570,3 +581,6 @@ func from_save(d: Dictionary) -> void:
 	# put them back; only guardians still standing need to come back.
 	if hymn_open and not guards_done:
 		_spawn_guards()
+	# Saves from before the cage got its roof: clear what's left of it.
+	if guards_done:
+		_clear_cage()

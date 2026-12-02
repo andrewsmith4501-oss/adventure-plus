@@ -237,7 +237,14 @@ func _init() -> void:
 			var tg = game.lore.target()
 			check(tg != null and Vector3(tg).distance_to(Vector3(game.world.sanctum["node"])) < 1.5, "the compass points at the Node once the door opens")
 			var n: Vector3i = game.world.sanctum["node"]
-			check(game.world.get_b(n.x - 1, n.y, n.z) == World.LOOMDOOR, "the Node is caged")
+			check(game.world.get_b(n.x - 1, n.y, n.z - 1) == World.LOOMDOOR and game.world.get_b(n.x, n.y + 2, n.z) == World.LOOMDOOR, "the Node is caged")
+			check(game.world.get_b(n.x - 1, n.y, n.z) == World.AIR and game.world.get_b(n.x, n.y, n.z - 1) == World.AIR, "the Node shows through the cage's gaps")
+			check(game.lore.node_prompt().contains("guardians"), "the Node says to beat the guardians first")
+			var listed := false
+			for c in game.hud.goals_box.get_children():
+				if c is Label and (c as Label).text.contains("guardians"):
+					listed = true
+			check(listed, "the quest list shows the guardians step")
 			tp(Vector3(d.x + 0.5, d.y, d.z - 2.0), 0.0 + PI, -0.25)],
 		[30, func() -> void:
 			shot("06_door_open_guardians")
@@ -251,7 +258,7 @@ func _init() -> void:
 			var g = game.lore.guards[0]
 			check(not g.alive, "a guardian stays down")
 			var n: Vector3i = game.world.sanctum["node"]
-			check(game.world.get_b(n.x - 1, n.y, n.z) == World.AIR, "the cage is gone")
+			check(game.world.get_b(n.x - 1, n.y, n.z - 1) == World.AIR and game.world.get_b(n.x, n.y + 2, n.z) == World.AIR, "the cage is gone")
 			check(game.world.get_b(n.x, n.y, n.z) == World.NODE, "the Node is still there")
 			tp(Vector3(n.x + 0.5, n.y, n.z - 1.5), PI, -0.6)
 			game.player.first_person = true],
