@@ -450,7 +450,8 @@ func _build_start_screen() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	var keys := [
 		["Mouse", "Look around"],
-		["W A S D", "Move. Walk into a tall wall to climb it"],
+		["W A S D", "Move"],
+		["R", "Climb the wall you face, or let go. Ladders you just walk up"],
 		["Space", "Jump. In the air: open or close the glider. On a wall: leap up"],
 		["Shift", "Sprint. On a wall or glider: let go"],
 		["Left click", "Hold to break a block, click to attack"],
@@ -478,10 +479,11 @@ func _build_start_screen() -> void:
 	touch_grid.columns = 2
 	touch_grid.add_theme_constant_override("h_separation", 14)
 	var taps := [
-		["Left thumb", "Move. Walk into a tall wall to climb it"],
+		["Left thumb", "Move"],
 		["Drag right side", "Look around"],
 		["Jump", "Jump. On a wall: leap up. Hold in water to swim up"],
-		["Glide / Climb", "Open the glider in the air. Grab a wall, or let go"],
+		["Glide", "Open the glider in the air, or close it"],
+		["Climb", "Grab the wall you face (also mid-jump or gliding), or let go"],
 		["Hit", "Hold to break a block, tap to attack"],
 		["Block", "Hold to raise your shield (once you have one)"],
 		["Place", "Place the selected block where you aim"],
@@ -615,21 +617,21 @@ func prompt_key(action: String) -> String:
 			"quest": "Quest", "pause": "II", "block": "Block", "view": "View",
 			"climb": "Climb", "sprint": "Sprint"}.get(action, action)
 	return {"use": "F", "jump": "Space", "craft": "C", "inv": "E", "map": "M", "quest": "Q",
-		"pause": "Esc", "block": "X", "view": "V", "climb": "W", "sprint": "Shift"}.get(action, action)
+		"pause": "Esc", "block": "X", "view": "V", "climb": "R", "sprint": "Shift"}.get(action, action)
 
 
 func _fill_pad_grid() -> void:
 	for c in pad_grid.get_children():
 		c.queue_free()
 	var rows := [
-		[pad.label("lstick"), "Move (click to sprint). Walk into a tall wall to climb"],
+		[pad.label("lstick"), "Move (click to sprint)"],
 		[pad.label("rstick"), "Look around (click to switch camera)"],
 		[pad.label(JOY_BUTTON_A), "Jump. In the air: glider. On a wall: leap up"],
 		[pad.label(JOY_BUTTON_B), "Hold to sprint. On a wall or glider: let go"],
 		[pad.label("rt"), "Hold to break a block, press to attack"],
 		[pad.label("lt"), "Place the selected block, or hold to raise your shield"],
 		[pad.label(JOY_BUTTON_X), "Talk, read, use, open, push a crate"],
-		[pad.label(JOY_BUTTON_Y), "Grab the wall in front of you, or let go"],
+		[pad.label(JOY_BUTTON_Y), "Climb: grab the wall in front of you, or let go"],
 		[pad.label(JOY_BUTTON_LEFT_SHOULDER) + " / " + pad.label(JOY_BUTTON_RIGHT_SHOULDER), "Choose a hotbar slot"],
 		[pad.label("dpad"), "Up quest, down camera, left crafting, right inventory"],
 		[pad.label(JOY_BUTTON_BACK), "Open the map"],

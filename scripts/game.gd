@@ -1692,6 +1692,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			cycle_quest()
 		elif code == KEY_V:
 			toggle_view()
+		elif code == KEY_R:
+			player.toggle_climb()
 		elif code >= KEY_1 and code <= KEY_9:
 			select_slot(code - KEY_1)
 
