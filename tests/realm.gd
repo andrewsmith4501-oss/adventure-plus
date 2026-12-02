@@ -477,7 +477,12 @@ func _run() -> void:
 		if known[i]["out"] == "waxe":
 			idx = i
 	check(idx >= 0, "the Wooden Axe recipe is known from the start")
+	var pp: Vector3 = game.player.pos
+	var bench := Vector3i(floori(pp.x) + 2, floori(pp.y), floori(pp.z))
+	var under: int = w.get_b(bench.x, bench.y, bench.z)
+	w.set_block(bench.x, bench.y, bench.z, w.WORKBENCH)
 	game._craft(idx)
+	w.set_block(bench.x, bench.y, bench.z, under)
 	check(game.count("waxe") == 1 and game.done.has("axe"), "crafting a Wooden Axe")
 	check(game.axe_time[w.LOG][0] < game.break_time[w.LOG] * 0.6, "an axe chops logs much faster")
 	# Fell a tree on the island.
@@ -519,16 +524,11 @@ func _run() -> void:
 	game.place_block()
 	check(game.player.hp == 6, "a Roast heals two hearts")
 	check(game.done.has("eat"), "eating a Roast finishes the side goal")
-	give("meat", 2)
-	give("coal", 1)
-	var ri := -1
-	known = game._known_recipes()
-	for i in known.size():
-		if known[i]["out"] == "roast" and known[i]["need"].has("coal"):
-			ri = i
-	check(ri >= 0, "roasting is a furnace recipe")
-	give("ironarmor", 1)
-	check(game.best_armor() == 2, "Iron Armour works from the inventory")
+	check(preload("res://scripts/crafting.gd").SMELT.get("meat", "") == "roast", "a furnace roasts meat")
+	give("ichest", 1)
+	select("ichest")
+	game.place_block()
+	check(game.armor_points() == 6, "an Iron Chestplate, put on, gives 6 armour")
 	var glances := 0
 	for i in 60:
 		game.player.hp = game.player.max_hp
@@ -537,7 +537,9 @@ func _run() -> void:
 		game.hurt_player(1, game.player.pos + Vector3(0, 0, 1))
 		if game.player.hp == hb:
 			glances += 1
-	check(glances > 8 and glances < 45, "some blows glance off armour (%d of 60)" % glances)
+	game.armor[1] = null
+	game._render_hotbar()
+	check(glances >= 12 and glances <= 16, "armour soaks up about a quarter of light blows (%d of 60)" % glances)
 
 	# ------------------------------------------------ saving
 	var site_v: Dictionary = v

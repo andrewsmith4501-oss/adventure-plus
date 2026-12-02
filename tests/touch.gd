@@ -220,16 +220,17 @@ func _run() -> void:
 	# Screens.
 	await tap("inv")
 	check(game.hud.screens["inv"].visible and not t.visible, "Bag opens the inventory and hides the controls")
-	check(game.hud.tap_button.visible, "the inventory has a tap mode button on a phone")
+	var scr = game.hud.inv_screen
+	check(scr._tap_button.visible, "the inventory has a tap mode button on a phone")
 	shot("touch_inventory")
-	game.hud._cycle_tap_mode()
-	check(game.hud.tap_mode == 1, "tap mode switches to take half")
-	game.hud._cycle_tap_mode()
-	game.hud._cycle_tap_mode()
+	scr._cycle_tap()
+	check(scr.tap_mode == 1, "tap mode switches to take half")
+	scr._cycle_tap()
+	scr._cycle_tap()
 	game._resume()
 	await frames(3)
 	await tap("craft")
-	check(game.hud.screens["craft"].visible, "Craft opens crafting")
+	check(game.hud.screens["inv"].visible and game.book_open, "Craft opens crafting with the recipe book")
 	game._resume()
 	await frames(3)
 	var q0: int = game.tracked

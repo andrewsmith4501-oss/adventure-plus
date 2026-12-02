@@ -68,7 +68,8 @@ func thornling_at(side: Vector3):
 	for o in game.enemies.slice(1):
 		o.alive = false
 		o.visible = false
-		o.respawn_t = 999.0
+		if "respawn_t" in o:
+			o.respawn_t = 999.0
 	var p = game.player
 	e.alive = true
 	e.visible = true
@@ -178,7 +179,7 @@ func _run() -> void:
 	await frames(10)
 	check(game.best_shield().is_empty(), "no shield to start with")
 	# Craft one at a workbench.
-	game.add_item("planks", 5)
+	game.add_item("planks", 6)
 	game.add_item("stick", 1)
 	game.add_item("workbench", 1)
 	var wb := Vector3i(floori(p.pos.x) + 2, floori(p.pos.y), floori(p.pos.z))
@@ -190,11 +191,17 @@ func _run() -> void:
 			idx = i
 	check(idx >= 0, "the Wooden Shield is a recipe")
 	var rows: Array = game._recipe_rows()
-	check(idx >= 0 and rows[idx]["ok"], "you can craft it at a workbench with 5 planks and a stick")
+	check(idx >= 0 and rows[idx]["ok"], "you can craft it at a workbench with 6 planks and a stick")
 	if idx >= 0:
 		game._craft(idx)
 	check(game.count("wshield") == 1, "crafted a Wooden Shield")
-	check(game.best_shield().get("id", "") == "wshield", "the shield in your pack is used")
+	check(game.best_shield().is_empty(), "a shield in your pack isn't used until you put it on")
+	for i in game.HOTBAR:
+		var s = game.slots[i]
+		if s != null and s["id"] == "wshield":
+			game.select_slot(i)
+	check(game.secondary_action(), "right click with the shield in hand puts it on")
+	check(game.best_shield().get("id", "") == "wshield" and game.count("wshield") == 0, "it is in the shield slot")
 	check(p.shield.visible, "the shield shows on your back")
 	game.world.set_block(wb.x, wb.y, wb.z, World.AIR)
 
@@ -287,7 +294,14 @@ func _run() -> void:
 
 	# Iron Shield is better.
 	game.add_item("ishield", 1)
-	check(game.best_shield().get("id", "") == "ishield", "an Iron Shield replaces the wooden one")
+	var was_sel: int = game.sel
+	for i in game.HOTBAR:
+		var s = game.slots[i]
+		if s != null and s["id"] == "ishield":
+			game.select_slot(i)
+	game.secondary_action()
+	game.select_slot(was_sel)
+	check(game.best_shield().get("id", "") == "ishield" and game.count("wshield") == 1, "an Iron Shield swaps with the wooden one")
 	check(float(game.items["ishield"]["guard"]) < float(game.items["wshield"]["guard"]), "an Iron Shield costs less stamina per block")
 
 	# ------------------------------------------------------------ touch

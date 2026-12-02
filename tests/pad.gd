@@ -188,7 +188,8 @@ func _run() -> void:
 	axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	await frames(2)
 	check(not game.mouse_down, "letting go of RT stops")
-	game.add_item("wshield", 1)
+	# A shield in the shield slot (LT with one in hand puts it on first).
+	game.offhand = {"id": "wshield", "n": 1}
 	game.select_slot(8)
 	axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
 	await frames(4)
@@ -244,7 +245,7 @@ func _run() -> void:
 	await press(JOY_BUTTON_DPAD_RIGHT)
 	check(hud.screens["inv"].visible and not game.running, "D-pad right opens the inventory")
 	pad.inv_slot = 0
-	hud.pad_slot = 0
+	await frames(2)
 	await press(JOY_BUTTON_DPAD_UP)
 	check(pad.inv_slot == 27, "D-pad up from the hotbar goes to the bottom pack row (%d)" % pad.inv_slot)
 	await press(JOY_BUTTON_DPAD_UP)
@@ -270,28 +271,37 @@ func _run() -> void:
 	game.slots[9] = {"id": "dirt", "n": 3}
 	pad.inv_slot = 9
 	await press(JOY_BUTTON_A)
-	pad.inv_slot = 8
-	for i in 3:
-		await press(JOY_BUTTON_DPAD_DOWN)
+	pad.inv_slot = 0
+	await press(JOY_BUTTON_DPAD_DOWN)
 	check(pad.inv_slot == -1, "below the hotbar is the bin")
 	await press(JOY_BUTTON_A)
 	check(game.cursor == null and game.count("dirt") == 0, "A on the bin throws the stack away")
 	await press(JOY_BUTTON_B)
 	check(game.running and not hud.screens["inv"].visible, "B goes back to the world")
 
-	# Crafting: D-pad left opens it with a recipe focused; B closes.
-	await press(JOY_BUTTON_DPAD_LEFT)
-	check(hud.screens["craft"].visible, "D-pad left opens crafting")
-	var f := focus()
-	check(f is Button and hud.screens["craft"].is_ancestor_of(f), "a crafting button has the focus")
+	# Crafting: D-pad left opens the crafting grid with the recipe book; A
+	# on a recipe lays it out, A on the output takes it; B closes.
 	game.add_item("planks", 4)
-	game.add_item("leaves", 8)
-	hud.render_recipes(game._recipe_rows())
-	await frames(2)
-	check(focus() is Button, "the focus stays on a recipe after the list redraws")
+	await press(JOY_BUTTON_DPAD_LEFT)
+	check(hud.screens["inv"].visible and game.inv_mode == "inv", "D-pad left opens crafting (the 2 by 2 grid)")
+	check(game.book_open and hud.inv_screen.panels.has(1000), "the recipe book is open")
+	var bk: Array = game._book_recipes()
+	var wi := -1
+	for i in bk.size():
+		if bk[i]["out"] == "workbench":
+			wi = i
+	pad.inv_slot = 1000 + wi
+	await press(JOY_BUTTON_A)
+	check(game._grid_recipe().get("out", "") == "workbench", "A on a recipe lays it out on the grid")
+	pad.inv_slot = 300
+	await press(JOY_BUTTON_A)
+	check(game.cursor != null and game.cursor["id"] == "workbench", "A on the output takes it")
 	shot("pad_03_craft")
+	await press(JOY_BUTTON_LEFT_SHOULDER)
+	check(not game.book_open, "LB hides the recipe book")
+	await press(JOY_BUTTON_LEFT_SHOULDER)
 	await press(JOY_BUTTON_B)
-	check(game.running and not hud.screens["craft"].visible, "B closes crafting")
+	check(game.running and not hud.screens["inv"].visible and game.count("workbench") == 1, "B closes it, and the held workbench goes in the pack")
 
 	# Map: View opens it, the triggers zoom, the sticks pan, B closes.
 	await press(JOY_BUTTON_BACK)

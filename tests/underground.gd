@@ -233,25 +233,39 @@ func _run() -> void:
 	game.add_item("iron_ore", 2)
 	game.add_item("stick", 6)
 	game.add_item("sunstone", 2)
-	var rows: Array = game._recipe_rows()
 	var known: Array = game._known_recipes()
-	var iron_i := -1
 	var sword_i := -1
 	for i in known.size():
 		if known[i]["out"] == "iron":
-			iron_i = i
-		elif known[i]["out"] == "sunsword":
+			check(false, "iron is not made on a crafting grid")
+		if known[i]["out"] == "sunsword":
 			sword_i = i
-	check(iron_i >= 0 and rows[iron_i]["ok"], "iron can be smelted next to a furnace")
+	# Smelt in the furnace: ore in, coal on the fire.
+	var fb := Vector3i(at.x - 2, at.y, at.z)
 	var iron_before: int = game.count("iron")
-	game._craft(iron_i)
-	check(game.count("iron") == iron_before + 1 and game.count("iron_ore") == 1, "smelting turns ore and coal into an ingot")
+	game.add_item("coal", 1)
+	game.open_station("furnace", fb)
+	var ore_i: int = -1
+	var coal_i: int = -1
+	for i in game.slots.size():
+		var s = game.slots[i]
+		if s != null and s["id"] == "iron_ore":
+			ore_i = i
+		elif s != null and s["id"] == "coal":
+			coal_i = i
+	game.inv_click(ore_i, MOUSE_BUTTON_LEFT, false)
+	game.inv_click(400, MOUSE_BUTTON_RIGHT, false)
+	game.inv_click(ore_i, MOUSE_BUTTON_LEFT, false)
+	game.inv_click(coal_i, MOUSE_BUTTON_LEFT, true)
+	for i in 30:
+		game._update_furnaces(0.25)
+	game.inv_click(402, MOUSE_BUTTON_LEFT, true)
+	game._resume()
+	check(game.count("iron") == iron_before + 1 and game.count("iron_ore") == 1, "the furnace turns one ore into an ingot")
 	check(game.done.has("iron"), "smelting counts as a goal")
 	game._craft(sword_i)
 	check(game.count("sunsword") == 1, "a Sunstone Sword can be forged")
 	w.set_block(at.x - 2, at.y, at.z, w.AIR)
-	rows = game._recipe_rows()
-	check(not rows[iron_i]["ok"] and str(rows[iron_i]["need"]).contains("furnace"), "smelting needs a furnace nearby")
 	check(int(game.pick_needed[w.SUNSTONE]) == 2 and int(game.items["spick"]["pick"]) == 1, "Sunstone needs an Iron Pick")
 
 	# ------------------------------------------------ new world

@@ -237,9 +237,6 @@ func _handle_button(b: int, down: bool) -> bool:
 	if not game.running:
 		if not down:
 			return false
-		if b == JOY_BUTTON_B and _screen_open("craft"):
-			game.close_menu()
-			return true
 		if b == JOY_BUTTON_START and _screen_open("start"):
 			game.hud.play_pressed.emit()
 			return true
@@ -317,59 +314,31 @@ func _handle_trigger(right: bool, down: bool) -> void:
 			game.set("_deny_warned", false)
 	elif not down:
 		game.block_held = false
-	elif game.sel_item().has("block") or game.sel_item().has("food"):
-		game.place_block()
-	else:
+	elif not game.secondary_action():
 		game.block_held = true
 
 
 # ---------------------------------------------------------------- inventory
 
-## Inventory layout on screen: three rows of nine (the pack, slots 9..35),
-## then the hotbar (0..8), then the bin (-1) below.
-func _inv_cell(i: int) -> Vector2i:
-	if i < 0:
-		return Vector2i(0, 4)
-	if i < 9:
-		return Vector2i(i, 3)
-	return Vector2i((i - 9) % 9, (i - 9) / 9)
-
-
-func _inv_index(c: Vector2i) -> int:
-	if c.y >= 4:
-		return -1
-	if c.y == 3:
-		return c.x
-	return 9 + c.y * 9 + c.x
-
-
+## Moves the inventory screen's selection to the nearest slot that way.
 func inv_move(d: Vector2i) -> void:
-	var c := _inv_cell(inv_slot)
-	if inv_slot < 0:
-		if d.y < 0:
-			inv_slot = 0
-		_inv_changed()
-		return
-	c.x = posmod(c.x + d.x, 9)
-	c.y = clampi(c.y + d.y, 0, 4)
-	inv_slot = _inv_index(c)
-	_inv_changed()
-
-
-func _inv_changed() -> void:
-	game.hud.pad_slot = inv_slot
-	game.hud.refresh_pad_slot()
+	var scr = game.hud.inv_screen
+	scr.pad_slot = inv_slot
+	scr.nav(d)
+	inv_slot = scr.pad_slot
 	game.audio.play("ui_click", -14.0, 0.05)
 
 
 func _inv_button(b: int) -> void:
+	var scr = game.hud.inv_screen
+	scr.pad_slot = inv_slot
 	match b:
 		JOY_BUTTON_A:
-			game.inv_click(inv_slot, MOUSE_BUTTON_LEFT, false)
+			scr.pad_press(MOUSE_BUTTON_LEFT, false)
 		JOY_BUTTON_X:
-			game.inv_click(inv_slot, MOUSE_BUTTON_RIGHT, false)
+			scr.pad_press(MOUSE_BUTTON_RIGHT, false)
 		JOY_BUTTON_Y:
-			game.inv_click(inv_slot, MOUSE_BUTTON_LEFT, true)
+			scr.pad_press(MOUSE_BUTTON_LEFT, true)
 		JOY_BUTTON_B, JOY_BUTTON_START:
 			game.close_menu()
 		JOY_BUTTON_DPAD_UP:
@@ -381,17 +350,35 @@ func _inv_button(b: int) -> void:
 		JOY_BUTTON_DPAD_RIGHT:
 			inv_move(Vector2i(1, 0))
 		JOY_BUTTON_LEFT_SHOULDER:
-			inv_move(Vector2i(-1, 0))
+			game.book_toggle()
 		JOY_BUTTON_RIGHT_SHOULDER:
-			inv_move(Vector2i(1, 0))
+			game.book_turn(1)
+		JOY_BUTTON_BACK:
+			# Drop the held stack on the ground.
+			game.inv_click(-2, MOUSE_BUTTON_LEFT, false)
 
 
 func _map_button(b: int) -> void:
+	var list: Array = game.hud._warp_buttons
+	var f := get_viewport().gui_get_focus_owner()
+	var at := list.find(f)
 	match b:
 		JOY_BUTTON_B, JOY_BUTTON_BACK, JOY_BUTTON_START:
 			game.close_menu()
-		JOY_BUTTON_Y, JOY_BUTTON_A:
+		JOY_BUTTON_A:
+			# Travel to the waystone picked in the list.
+			if at >= 0 and not (list[at] as Button).disabled:
+				(list[at] as Button).pressed.emit()
+			else:
+				game.hud.map_view.recenter()
+		JOY_BUTTON_Y:
 			game.hud.map_view.recenter()
+		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
+			# Step through the waystones.
+			if not list.is_empty():
+				var n := posmod(at + (1 if b == JOY_BUTTON_DPAD_RIGHT else -1), list.size()) if at >= 0 else 0
+				(list[n] as Button).grab_focus()
+				game.audio.play("ui_click", -14.0, 0.05)
 		JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_DPAD_UP:
 			game.hud.map_view.zoom_by(1.5)
 		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_DOWN:

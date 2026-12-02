@@ -203,7 +203,7 @@ func _init() -> void:
 			check(game.world.get_b(bench.x, bench.y, bench.z) == game.world.WORKBENCH, "workbench at camp")
 			check(game.wren.pos.x < game.world.ford["a"].x - 4, "Wren crossed the river (x=%.1f)" % game.wren.pos.x)
 			tp(Vector3(bench.x - 2.5, h + 1, bench.z + 3.5), PI * 0.8, -0.25)
-			game.add_item("stick", 3)
+			game.add_item("stick", 7)
 			var idx := -1
 			var rows: Array = game._recipe_rows()
 			for i in rows.size():
@@ -356,7 +356,7 @@ func _init() -> void:
 			game._inv_click(-1, MOUSE_BUTTON_LEFT, false)
 			check(game.cursor == null and game.count("bricks") == 5, "the bin throws the rest away")
 			game._inv_click(bricks, MOUSE_BUTTON_LEFT, false)
-			game.hud.render_inventory(game.slots, game.cursor, game.items)],
+			game._render_inv()],
 		[10, func():
 			shot("28_inventory")
 			game._resume()
