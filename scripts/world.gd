@@ -107,7 +107,7 @@ const UNBREAKABLE := [LOOMSTONE, LOOMVEIN, LOOMDOOR, PLATE, PLATE_ON, NODE, NODE
 ## Blocks too smooth to climb.
 const UNCLIMBABLE := [LOOMSTONE, LOOMVEIN, LOOMDOOR]
 ## Blocks drawn at full brightness.
-const GLOWING := [CRYSTAL, LOOMVEIN, SKYGLASS, LOOMDOOR, NODE_ON, PLATE_ON, VENT, LANTERN, SPRING, SUNSTONE]
+const GLOWING := [CRYSTAL, LOOMVEIN, SKYGLASS, LOOMDOOR, NODE, NODE_ON, PLATE_ON, VENT, LANTERN, SPRING, SUNSTONE]
 ## Ores are drawn as stone with flecks of their own colour.
 const ORES := [COAL_ORE, IRON_ORE, SUNSTONE]
 ## Blocks that let light through to what is below (for cave shading).
@@ -917,8 +917,13 @@ func _build_sanctum() -> void:
 	_set_raw(hymn.x, hymn.y, hymn.z, TABLET)
 	tablets[hymn] = "sanc_hymn"
 	# The Node sits in a cage of threads that parts once its guardians fall.
+	# It's a real cage you can see the Node through: corner posts, a ring of
+	# bars and a roof, with a low gap on every side.
 	var node := Vector3i(mid, fy, z1 - 2)
-	_fill(node.x - 1, fy, node.z - 1, node.x + 1, fy + 1, node.z + 1, LOOMDOOR)
+	_fill(node.x - 1, fy + 1, node.z - 1, node.x + 1, fy + 2, node.z + 1, LOOMDOOR)
+	for c in [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]:
+		_set_raw(node.x + c.x, fy, node.z + c.y, LOOMDOOR)
+	_set_raw(node.x, fy + 1, node.z, AIR)
 	_set_raw(node.x, node.y, node.z, NODE)
 	nodes[node] = "sanctum"
 	var chest := Vector3i(x1 - 2, fy, z1 - 2)
@@ -947,7 +952,7 @@ func _build_sanctum() -> void:
 		"plates": plates,
 		"gods": gods,
 		"door": door,
-		"veil": [Vector3i(node.x - 1, fy, node.z - 1), Vector3i(node.x + 1, fy + 1, node.z + 1)],
+		"veil": [Vector3i(node.x - 1, fy, node.z - 1), Vector3i(node.x + 1, fy + 2, node.z + 1)],
 		"node": node,
 		"chest": chest,
 		"guards": [Vector3(x0 + 3.5, fy, wall + 2.5), Vector3(x1 - 3.5, fy, wall + 2.5), Vector3(mid + 0.5, fy, wall + 3.5)],

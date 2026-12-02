@@ -969,12 +969,20 @@ func set_quest(title: String, steps: Array, side: Array, footer := "") -> void:
 	for c in goals_box.get_children():
 		c.queue_free()
 	goals_box.add_child(_label(title.to_upper(), 12, ACCENT))
+	# Steps left open behind you stay on the list, and so does the next one
+	# after the furthest step you've done. Later steps stay hidden until you
+	# get there.
+	var last_done := -1
+	for i in steps.size():
+		if steps[i]["done"]:
+			last_done = i
 	var shown_next := false
-	for g in steps:
+	for i in steps.size():
+		var g: Dictionary = steps[i]
 		var is_done: bool = g["done"]
-		if not is_done and shown_next:
-			continue  # Later steps stay hidden until you get there.
-		if not is_done:
+		if not is_done and i > last_done:
+			if shown_next:
+				continue
 			shown_next = true
 		var l := _label(("✓ " if is_done else "➜ ") + str(g["text"]), 14, INK_DIM if is_done else INK, true)
 		goals_box.add_child(l)
