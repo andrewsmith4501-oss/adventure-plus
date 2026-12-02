@@ -191,6 +191,8 @@ func from_save(d) -> void:
 ## Draws the explored map. Drag to pan, wheel or pinch (or the buttons) to
 ## zoom. Shows you as an arrow and markers for the camp and your quest.
 class View extends Control:
+	## A click or tap on the map that did not drag it: the world x, z.
+	signal tapped(at: Vector2)
 	var map  # the map data (map.gd)
 	## World point (x, z) in the middle of the view.
 	var center := Vector2.ZERO
@@ -205,6 +207,7 @@ class View extends Control:
 	var markers: Array = []
 	var follow := true
 	var _drag_from = null
+	var _press_at = null
 	var _touches := {}
 	var _pinch_d := 0.0
 
@@ -260,8 +263,12 @@ class View extends Control:
 			elif mb.button_index == MOUSE_BUTTON_LEFT:
 				if mb.pressed:
 					_drag_from = mb.position
+					_press_at = mb.position
 				else:
 					_drag_from = null
+					if _press_at != null and (mb.position - (_press_at as Vector2)).length() < 10.0:
+						tapped.emit(to_world(mb.position))
+					_press_at = null
 			accept_event()
 		elif ev is InputEventMouseMotion and _drag_from != null:
 			if _touches.size() >= 2:
@@ -315,8 +322,17 @@ class View extends Control:
 			var inside := Rect2(Vector2(14, 14), size - Vector2(28, 28)).has_point(p)
 			p = p.clamp(Vector2(14, 14), size - Vector2(14, 14))
 			if inside:
-				draw_circle(p, 8.0, Color(0, 0, 0, 0.55))
-				draw_circle(p, 6.0, col)
+				if m.get("warp", false):
+					# A waystone: a crystal shape, hollow until you wake it.
+					var dia := PackedVector2Array([p + Vector2(0, -10), p + Vector2(7, 0), p + Vector2(0, 10), p + Vector2(-7, 0)])
+					draw_colored_polygon(PackedVector2Array([p + Vector2(0, -12), p + Vector2(9, 0), p + Vector2(0, 12), p + Vector2(-9, 0)]), Color(0, 0, 0, 0.6))
+					if m.get("active", true):
+						draw_colored_polygon(dia, col)
+					else:
+						draw_polyline(dia + PackedVector2Array([dia[0]]), col, 2.0)
+				else:
+					draw_circle(p, 8.0, Color(0, 0, 0, 0.55))
+					draw_circle(p, 6.0, col)
 				var label: String = m["label"]
 				var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 				# Labels of markers close together stack instead of overlapping.

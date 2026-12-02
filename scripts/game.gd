@@ -19,6 +19,9 @@ const Fx = preload("res://scripts/fx.gd")
 const Lore = preload("res://scripts/lore.gd")
 const Realm = preload("res://scripts/realm.gd")
 const Creature = preload("res://scripts/creature.gd")
+const Crafting = preload("res://scripts/crafting.gd")
+const InvScreen = preload("res://scripts/invscreen.gd")
+const Warps = preload("res://scripts/warps.gd")
 
 var items := {
 	"dirt": {"name": "Dirt", "color": Color("865e3b"), "block": World.DIRT},
@@ -71,9 +74,20 @@ var items := {
 	"thread": {"name": "Frayed Thread", "color": Color("b48ad8")},
 	# Townsfolk pay in marks, and merchants take them.
 	"marks": {"name": "Silver Marks", "color": Color("d8dce2")},
-	# Armour works from anywhere in your inventory: sometimes a blow glances off.
-	"hidearmor": {"name": "Hide Armour", "color": Color("9a6a42"), "armor": 1},
-	"ironarmor": {"name": "Iron Armour", "color": Color("c4cad2"), "armor": 2},
+	# Armour: wear it in the armour slots. "def" is its armour points
+	# (each takes 4% off a blow's damage).
+	"hhelm": {"name": "Hide Cap", "color": Color("9a6a42"), "slot": "head", "def": 1},
+	"hchest": {"name": "Hide Tunic", "color": Color("9a6a42"), "slot": "chest", "def": 3},
+	"hlegs": {"name": "Hide Leggings", "color": Color("9a6a42"), "slot": "legs", "def": 2},
+	"hboots": {"name": "Hide Boots", "color": Color("9a6a42"), "slot": "feet", "def": 1},
+	"ihelm": {"name": "Iron Helmet", "color": Color("c4cad2"), "slot": "head", "def": 2},
+	"ichest": {"name": "Iron Chestplate", "color": Color("c4cad2"), "slot": "chest", "def": 6},
+	"ilegs": {"name": "Iron Leggings", "color": Color("c4cad2"), "slot": "legs", "def": 5},
+	"iboots": {"name": "Iron Boots", "color": Color("c4cad2"), "slot": "feet", "def": 2},
+	"uhelm": {"name": "Sunstone Helmet", "color": Color("ffbe48"), "slot": "head", "def": 3},
+	"uchest": {"name": "Sunstone Chestplate", "color": Color("ffbe48"), "slot": "chest", "def": 8},
+	"ulegs": {"name": "Sunstone Leggings", "color": Color("ffbe48"), "slot": "legs", "def": 6},
+	"uboots": {"name": "Sunstone Boots", "color": Color("ffbe48"), "slot": "feet", "def": 3},
 }
 var drops := {
 	World.GRASS: "dirt", World.DRYGRASS: "dirt", World.DIRT: "dirt", World.STONE: "stone",
@@ -106,38 +120,8 @@ var break_sound := {
 	World.LANTERN: "break_glass", World.COAL_ORE: "break_stone", World.IRON_ORE: "break_stone",
 	World.SUNSTONE: "break_glass", World.FURNACE: "break_stone",
 }
-var recipes := [
-	{"out": "planks", "n": 4, "need": {"log": 1}},
-	{"out": "stick", "n": 4, "need": {"planks": 2}},
-	{"out": "wsword", "n": 1, "need": {"planks": 2, "stick": 1}},
-	{"out": "spick", "n": 1, "need": {"stone": 3, "stick": 2}},
-	{"out": "ssword", "n": 1, "need": {"stone": 2, "stick": 1}},
-	{"out": "glider", "n": 1, "need": {"leaves": 8, "stick": 4}, "once": true},
-	{"out": "vent", "n": 1, "need": {"stone": 3, "skyglass": 1}, "unlock": "vent_recipe"},
-	{"out": "workbench", "n": 1, "need": {"planks": 4}},
-	{"out": "bricks", "n": 2, "need": {"stone": 2}, "station": "workbench"},
-	{"out": "thatch", "n": 2, "need": {"leaves": 4}, "station": "workbench"},
-	{"out": "lantern", "n": 2, "need": {"stick": 1, "skyglass": 1}, "station": "workbench"},
-	{"out": "ladder", "n": 3, "need": {"stick": 3}, "station": "workbench", "unlock": "wren_recipes"},
-	{"out": "spring", "n": 1, "need": {"planks": 3, "skyglass": 1}, "station": "workbench", "unlock": "wren_recipes"},
-	# Mining: smelt ore at a furnace, then forge better tools.
-	{"out": "lantern", "n": 2, "need": {"stick": 1, "coal": 1}, "station": "workbench"},
-	{"out": "furnace", "n": 1, "need": {"stone": 8}, "station": "workbench"},
-	{"out": "iron", "n": 1, "need": {"iron_ore": 1, "coal": 1}, "station": "furnace"},
-	{"out": "ipick", "n": 1, "need": {"iron": 3, "stick": 2}, "station": "workbench"},
-	{"out": "isword", "n": 1, "need": {"iron": 2, "stick": 1}, "station": "workbench"},
-	{"out": "wshield", "n": 1, "need": {"planks": 5, "stick": 1}, "station": "workbench"},
-	{"out": "ishield", "n": 1, "need": {"iron": 3, "planks": 2}, "station": "workbench"},
-	{"out": "sunsword", "n": 1, "need": {"sunstone": 2, "iron": 2, "stick": 1}, "station": "workbench"},
-	# Axes, cooking and armour.
-	{"out": "waxe", "n": 1, "need": {"planks": 3, "stick": 2}},
-	{"out": "saxe", "n": 1, "need": {"stone": 3, "stick": 2}},
-	{"out": "iaxe", "n": 1, "need": {"iron": 3, "stick": 2}, "station": "workbench"},
-	{"out": "roast", "n": 2, "need": {"meat": 2, "coal": 1}, "station": "furnace"},
-	{"out": "roast", "n": 1, "need": {"meat": 1, "log": 1}, "station": "furnace"},
-	{"out": "hidearmor", "n": 1, "need": {"hide": 6}, "station": "workbench"},
-	{"out": "ironarmor", "n": 1, "need": {"iron": 5, "hide": 2, "wool": 2}, "station": "workbench"},
-]
+## Crafting recipes (shaped, on the grid) are in crafting.gd.
+var recipes: Array = Crafting.RECIPES
 ## Blocks an axe chops much faster: seconds with a Wooden, Stone, Iron Axe.
 var axe_time := {
 	World.LOG: [0.45, 0.3, 0.18], World.PLANKS: [0.35, 0.25, 0.15], World.WORKBENCH: [0.4, 0.28, 0.16],
@@ -152,7 +136,7 @@ const STATIONS := {"workbench": World.WORKBENCH, "furnace": World.FURNACE}
 var quests := [
 	{"title": "The Stilled Wind", "steps": [
 		{"id": "talk", "text": "Talk to Bryn at the camp"},
-		{"id": "glider", "text": "Craft a Leaf Glider (C): 8 leaves, 4 sticks"},
+		{"id": "glider", "text": "Craft a Leaf Glider at a workbench (C): 5 leaves, 3 sticks"},
 		{"id": "steppes", "text": "Climb the cliffs east into the Gale Steppes"},
 		{"id": "hollow", "text": "Find the Windworn Hollow in the great mesa"},
 		{"id": "door", "text": "Open the Hollow's sealed door"},
@@ -190,7 +174,9 @@ var side := [
 	{"id": "sunstone", "text": "Mine Sunstone deep under a mountain", "needs": "ipick"},
 	{"id": "block", "text": "Block a Thornling with a shield", "needs": "shield"},
 	{"id": "parry", "text": "Perfect block: raise your shield just as it strikes", "needs": "block"},
-	{"id": "axe", "text": "Make an axe (C): 3 planks or stone, 2 sticks"},
+	{"id": "axe", "text": "Make an axe at a workbench (C): 3 planks or stone, 2 sticks"},
+	{"id": "waystone", "text": "Wake a waystone: walk up to one (towns have them)"},
+	{"id": "warp", "text": "Travel to a waystone from the map (M)", "needs": "waystone"},
 	{"id": "fell", "text": "Fell a whole tree: chop its bottom log with an axe", "needs": "axe"},
 	{"id": "village", "text": "Find a village in the wild lands"},
 	{"id": "job_take", "text": "Take a job from a town elder (or the board by the hearth)", "needs": "village"},
@@ -266,6 +252,25 @@ const HOTBAR := 9
 const PACK := 27
 ## The stack picked up with the mouse in the inventory screen, or null.
 var cursor = null
+## Armour worn: head, chest, legs, feet (stacks or null), and the shield.
+var armor: Array = [null, null, null, null]
+var offhand = null
+## The crafting grid on the inventory screen (row * 3 + column).
+var grid: Array = [null, null, null, null, null, null, null, null, null]
+## "inv" (your 2 by 2 grid), "table" (a workbench) or "furnace".
+var inv_mode := "inv"
+var furnaces := {}
+var book_open := true
+var book_page := 0
+var ground_items: Array = []
+var warps: Warps
+var _furnace_key := ""
+var _furnace_redraw := 0.0
+var _ghost: Array = []
+var _armor_shown: Array = []
+var _craft_hinted := false
+var _dmg_carry := 0.0
+var _warp_pick := ""
 var sel := 0
 var running := false
 var started := false
@@ -365,6 +370,7 @@ func _ready() -> void:
 	add_child(audio)
 
 	_add_wild_items()
+	_init_stacks()
 	map = MapData.new()
 	world = World.new()
 	add_child(world)
@@ -415,18 +421,26 @@ func _ready() -> void:
 	realm = Realm.new()
 	add_child(realm)
 	realm.setup(self)
+	warps = Warps.new()
+	add_child(warps)
+	warps.setup(self)
 
 	hud = Hud.new()
 	hud.audio = audio
 	add_child(hud)
 	hud.play_pressed.connect(_resume)
-	hud.craft_closed.connect(_resume)
 	hud.inv_closed.connect(_resume)
 	hud.map_closed.connect(_resume)
 	hud.map_view.map = map
 	hud.inv_clicked.connect(_inv_click)
 	hud.respawn_pressed.connect(_respawn)
-	hud.craft_requested.connect(_craft)
+	hud.inv_screen.slots_spread.connect(inv_spread)
+	hud.inv_screen.slot_gather.connect(inv_gather)
+	hud.inv_screen.recipe_pressed.connect(fill_recipe)
+	hud.inv_screen.book_toggled.connect(book_toggle)
+	hud.inv_screen.page_turned.connect(book_turn)
+	hud.warp_pressed.connect(travel_to)
+	hud.map_view.tapped.connect(_map_tapped)
 	hud.music_volume_changed.connect(audio.set_music_volume)
 	hud.sound_volume_changed.connect(audio.set_sound_volume)
 	hud.journal_pressed.connect(toggle_journal)
@@ -794,8 +808,6 @@ func _bake_icons() -> void:
 	holder.queue_free()
 	icons_baked = true
 	_render_hotbar()
-	if hud.screens["craft"].visible:
-		hud.render_recipes(_recipe_rows())
 
 
 ## A random grassy spot away from the player, the camp and the mesas. Out in
@@ -830,6 +842,20 @@ func enemy_spot() -> Vector2:
 
 # ---------------------------------------------------------------- inventory
 
+## How many of an item fit in one slot: 64, or 1 for tools, weapons,
+## armour and shields.
+func stack_max(id: String) -> int:
+	return int(items[id].get("stack", 64)) if items.has(id) else 64
+
+
+func _init_stacks() -> void:
+	for id in items:
+		var it: Dictionary = items[id]
+		if it.has("damage") or it.has("pick") or it.has("axe") or it.has("shield") or it.has("slot") or id == "glider":
+			it["stack"] = 1
+
+
+## How many of an item are in your hotbar and pack.
 func count(id: String) -> int:
 	var total := 0
 	for s in slots:
@@ -838,19 +864,37 @@ func count(id: String) -> int:
 	return total
 
 
-func add_item(id: String, n := 1) -> bool:
+## Puts items in the hotbar and pack: first onto stacks of the same kind
+## that have room, then into empty slots. Returns how many did not fit.
+func _add_to_main(id: String, n: int) -> int:
+	var cap := stack_max(id)
 	for s in slots:
-		if s != null and s["id"] == id:
-			s["n"] = int(s["n"]) + n
-			_render_hotbar()
-			return true
+		if n <= 0:
+			break
+		if s != null and s["id"] == id and int(s["n"]) < cap:
+			var put := mini(n, cap - int(s["n"]))
+			s["n"] = int(s["n"]) + put
+			n -= put
 	for i in slots.size():
+		if n <= 0:
+			break
 		if slots[i] == null:
-			slots[i] = {"id": id, "n": n}
-			_render_hotbar()
-			return true
-	toast("Inventory full")
-	return false
+			var put := mini(n, cap)
+			slots[i] = {"id": id, "n": put}
+			n -= put
+	return n
+
+
+## Adds items to your inventory. Whatever doesn't fit drops at your feet.
+## Returns true if everything fit.
+func add_item(id: String, n := 1) -> bool:
+	var left := _add_to_main(id, n)
+	_render_hotbar()
+	if left > 0:
+		drop_item(id, left, player.pos + Vector3(0, 0.6, 0), Vector3(_rng.randf_range(-1, 1), 3.0, _rng.randf_range(-1, 1)), 2.5)
+		toast("Inventory full: %d %s dropped" % [left, items[id]["name"]])
+		return false
+	return true
 
 
 func remove_item(id: String, n: int) -> void:
@@ -886,9 +930,9 @@ func sel_item() -> Dictionary:
 func _render_hotbar() -> void:
 	hud.render_hotbar(slots.slice(0, HOTBAR), sel, items)
 	if hud.screens["inv"].visible:
-		hud.render_inventory(slots, cursor, items)
+		_render_inv()
 	var s = slots[sel]
-	# A shield is worn on your back (and raised to block), not held in hand.
+	# A shield is worn on your arm (and raised to block), not held in hand.
 	var show_held: bool = s != null and not items[s["id"]].has("shield")
 	player.set_held(sel_item(), item_mesh(s["id"]) if show_held else null)
 	var sh := best_shield()
@@ -896,6 +940,14 @@ func _render_hotbar() -> void:
 	if sid != _shield_shown:
 		_shield_shown = sid
 		player.set_shield(item_mesh(sid) if sid != "" else null)
+	var pts := armor_points()
+	hud.set_armor(pts)
+	var worn := []
+	for a in armor:
+		worn.append(null if a == null else items[a["id"]]["color"])
+	if worn != _armor_shown:
+		_armor_shown = worn
+		player.set_armor(worn)
 
 
 func select_slot(i: int) -> void:
@@ -905,50 +957,59 @@ func select_slot(i: int) -> void:
 	hud.show_item_name(it["name"] if not it.is_empty() else "")
 
 
+## The recipes you know: every one, except those a quest has to unlock
+## first. Each is a copy with "need" ({item: count}) and "station"
+## ("workbench" for recipes too big for the 2 by 2 pocket grid).
 func _known_recipes() -> Array:
 	var out := []
 	for r in recipes:
 		if not r.has("unlock") or done.has(r["unlock"]):
-			out.append(r)
+			var c: Dictionary = r.duplicate()
+			c["need"] = Crafting.needs(r)
+			if not Crafting.fits(r, 2):
+				c["station"] = "workbench"
+			out.append(c)
 	return out
 
 
 ## True when a block of this kind is within a few steps of the hero.
 func near_block(b: int, radius := 4) -> bool:
+	return _find_block(b, radius) != null
+
+
+## The nearest block of this kind within a few steps, or null.
+func _find_block(b: int, radius := 4) -> Variant:
 	var c := Vector3i(floori(player.pos.x), floori(player.pos.y), floori(player.pos.z))
+	var best = null
+	var bd := 1e9
 	for y in range(c.y - 2, c.y + 3):
 		for z in range(c.z - radius, c.z + radius + 1):
 			for x in range(c.x - radius, c.x + radius + 1):
 				if world.get_b(x, y, z) == b:
-					return true
-	return false
+					var d := Vector3(x - c.x, y - c.y, z - c.z).length_squared()
+					if d < bd:
+						bd = d
+						best = Vector3i(x, y, z)
+	return best
 
 
+## Each known recipe as a row: can you make it straight from your
+## inventory here (with a workbench nearby for the big ones)?
 func _recipe_rows() -> Array:
 	var rows := []
-	var near := {}
-	for st in STATIONS:
-		near[st] = near_block(STATIONS[st])
+	var bench: bool = near_block(World.WORKBENCH) or (hud.screens["inv"].visible and inv_mode == "table")
 	for r in _known_recipes():
 		var out: String = r["out"]
 		var owned: bool = r.get("once", false) and count(out) > 0
 		var ok := not owned
-		var parts := PackedStringArray()
-		var station: String = r.get("station", "")
-		if station != "" and not near[station]:
+		if r.has("station") and not bench:
 			ok = false
-			parts.append("[color=#e8564a]Needs a %s nearby[/color]" % station)
 		for k in r["need"]:
-			var need: int = r["need"][k]
-			var have := count(k)
-			if have < need:
+			if count(k) < int(r["need"][k]):
 				ok = false
-			var txt := "%d %s (%d)" % [need, items[k]["name"], have]
-			parts.append(txt if have >= need else "[color=#e8564a]%s[/color]" % txt)
 		var n: int = r["n"]
 		rows.append({
 			"name": ("%d " % n if n > 1 else "") + str(items[out]["name"]),
-			"need": "Already crafted" if owned else " + ".join(parts).replace("nearby[/color] + ", "nearby[/color]   "),
 			"ok": ok,
 			"color": items[out]["color"],
 			"id": out,
@@ -957,27 +1018,675 @@ func _recipe_rows() -> Array:
 	return rows
 
 
+## Makes recipe i (of _known_recipes) straight from your inventory.
 func _craft(i: int) -> void:
 	var known := _known_recipes()
 	var r: Dictionary = known[i]
-	var rows := _recipe_rows()
-	if not rows[i]["ok"]:
+	if not _recipe_rows()[i]["ok"]:
 		return
 	for k in r["need"]:
 		remove_item(k, r["need"][k])
 	add_item(r["out"], r["n"])
+	_on_crafted(r)
+
+
+## After making something: a sound, quest steps and a tip.
+func _on_crafted(r: Dictionary) -> void:
 	audio.play("craft", -3.0)
-	if r["out"] == "glider":
+	var out: String = r["out"]
+	if out == "glider":
 		complete("glider")
 		toast("Press %s in mid-air to glide" % hud.prompt_key("jump"))
-	elif r["out"] == "iron" or r["out"] == "ipick":
-		complete(r["out"])
-	elif items[r["out"]].has("axe"):
+	elif out == "ipick":
+		complete(out)
+	elif items[out].has("axe"):
 		complete("axe")
 		toast("Chop a tree's bottom log to fell the whole tree")
-	elif items[r["out"]].has("armor"):
-		toast("Armour works from your inventory: some blows glance off")
-	hud.render_recipes(_recipe_rows())
+	elif items[out].has("slot"):
+		toast("Put it on: drop it in its armour slot in your inventory, or hold it and press %s" % hud.prompt_key("place"))
+	elif items[out].has("shield"):
+		toast("Put it in the shield slot in your inventory, or hold it and press %s" % hud.prompt_key("place"))
+
+
+# ---------------------------------------------------------------- slots
+
+## Every square on the inventory screen has a number:
+##   0..8 hotbar, 9..35 pack, 100..103 armour (head, chest, legs, feet),
+##   104 shield, 200..208 crafting grid (row * 3 + column), 300 the
+##   crafting output, 400..402 a furnace's input, fuel and output,
+##   -1 the bin and -2 outside the panels (drops on the ground).
+const SLOT_OUTSIDE := -2
+const SLOT_BIN := -1
+const ARMOR0 := 100
+const SHIELD_SLOT := 104
+const GRID0 := 200
+const OUTPUT := 300
+const F_IN := 400
+const F_FUEL := 401
+const F_OUT := 402
+const ARMOR_SLOTS := ["head", "chest", "legs", "feet"]
+
+
+func get_slot(i: int) -> Variant:
+	if i >= 0 and i < slots.size():
+		return slots[i]
+	if i >= ARMOR0 and i < ARMOR0 + 4:
+		return armor[i - ARMOR0]
+	if i == SHIELD_SLOT:
+		return offhand
+	if i >= GRID0 and i < GRID0 + 9:
+		return grid[i - GRID0]
+	if i >= F_IN and i <= F_OUT and inv_mode == "furnace":
+		return _furnace().get(["in", "fuel", "out"][i - F_IN])
+	return null
+
+
+func set_slot(i: int, v) -> void:
+	if v != null and int(v["n"]) <= 0:
+		v = null
+	if i >= 0 and i < slots.size():
+		slots[i] = v
+	elif i >= ARMOR0 and i < ARMOR0 + 4:
+		armor[i - ARMOR0] = v
+	elif i == SHIELD_SLOT:
+		offhand = v
+	elif i >= GRID0 and i < GRID0 + 9:
+		grid[i - GRID0] = v
+		_ghost = []
+	elif i >= F_IN and i <= F_OUT and inv_mode == "furnace":
+		_furnace()[["in", "fuel", "out"][i - F_IN]] = v
+
+
+## Whether an item may go in a slot (armour in its own slot, and so on).
+func can_place(i: int, id: String) -> bool:
+	if i >= 0 and i < slots.size():
+		return true
+	if i >= ARMOR0 and i < ARMOR0 + 4:
+		return items[id].get("slot", "") == ARMOR_SLOTS[i - ARMOR0]
+	if i == SHIELD_SLOT:
+		return items[id].has("shield")
+	if i >= GRID0 and i < GRID0 + 9:
+		var c := i - GRID0
+		return inv_mode == "table" or (c % 3 < 2 and c / 3 < 2)
+	if i == F_IN:
+		return inv_mode == "furnace"
+	if i == F_FUEL:
+		return inv_mode == "furnace" and Crafting.FUEL.has(id)
+	return false
+
+
+func slot_cap(i: int, id: String) -> int:
+	if (i >= ARMOR0 and i < ARMOR0 + 4) or i == SHIELD_SLOT:
+		return 1
+	return stack_max(id)
+
+
+## A click on the inventory screen, like a block game: left click picks up
+## or puts down a stack (merging or swapping), right click takes half or
+## puts down one, shift-click quick-moves a stack. See the slot numbers above.
+func _inv_click(i: int, button: int, shift: bool) -> void:
+	if i == SLOT_OUTSIDE:
+		if cursor != null:
+			var n: int = cursor["n"] if button == MOUSE_BUTTON_LEFT else 1
+			_throw(cursor["id"], n)
+			cursor["n"] = int(cursor["n"]) - n
+			if int(cursor["n"]) <= 0:
+				cursor = null
+	elif i == SLOT_BIN:
+		if cursor != null:
+			var n: int = cursor["n"] if button == MOUSE_BUTTON_LEFT else 1
+			audio.play("break_soft", -6.0)
+			toast("Threw away %d %s" % [n, items[cursor["id"]]["name"]])
+			cursor["n"] = int(cursor["n"]) - n
+			if int(cursor["n"]) <= 0:
+				cursor = null
+	elif i == OUTPUT:
+		_take_output(shift)
+	elif shift:
+		_quick_move(i)
+	else:
+		_click_slot(i, button)
+	audio.play("ui_click", -8.0, 0.05)
+	_render_hotbar()
+
+
+func _click_slot(i: int, button: int) -> void:
+	var st = get_slot(i)
+	var take_only := i == F_OUT
+	if cursor == null:
+		if st == null:
+			return
+		if button == MOUSE_BUTTON_LEFT:
+			cursor = st
+			set_slot(i, null)
+		else:
+			var half := ceili(int(st["n"]) / 2.0)
+			cursor = {"id": st["id"], "n": half}
+			st["n"] = int(st["n"]) - half
+			set_slot(i, st)
+		return
+	var id: String = cursor["id"]
+	if take_only:
+		# Output slots only give: add their stack to the one you hold.
+		if st != null and st["id"] == id and int(cursor["n"]) + int(st["n"]) <= stack_max(id):
+			cursor["n"] = int(cursor["n"]) + int(st["n"])
+			set_slot(i, null)
+		return
+	var one := button == MOUSE_BUTTON_RIGHT
+	if st == null:
+		if can_place(i, id):
+			var put := 1 if one else mini(int(cursor["n"]), slot_cap(i, id))
+			set_slot(i, {"id": id, "n": put})
+			cursor["n"] = int(cursor["n"]) - put
+	elif st["id"] == id:
+		var room := slot_cap(i, id) - int(st["n"])
+		if room > 0:
+			var put := 1 if one else mini(room, int(cursor["n"]))
+			st["n"] = int(st["n"]) + put
+			cursor["n"] = int(cursor["n"]) - put
+			set_slot(i, st)
+	elif can_place(i, id) and int(cursor["n"]) <= slot_cap(i, id):
+		set_slot(i, cursor)
+		cursor = st
+		return
+	if cursor != null and int(cursor["n"]) <= 0:
+		cursor = null
+
+
+## Moves the stack in slot i somewhere sensible: armour and shields onto
+## you, a furnace's fuel and ore into it, and between the pack and hotbar.
+func _quick_move(i: int) -> void:
+	var st = get_slot(i)
+	if st == null:
+		return
+	var id: String = st["id"]
+	var it: Dictionary = items[id]
+	if i >= 0 and i < slots.size():
+		if inv_mode == "furnace":
+			if Crafting.SMELT.has(id) and _move_into(i, [F_IN]):
+				return
+			if Crafting.FUEL.has(id) and _move_into(i, [F_FUEL]):
+				return
+		elif inv_mode == "inv":
+			if it.has("slot") and armor[ARMOR_SLOTS.find(it["slot"])] == null:
+				_move_into(i, [ARMOR0 + ARMOR_SLOTS.find(it["slot"])])
+				return
+			if it.has("shield") and offhand == null:
+				_move_into(i, [SHIELD_SLOT])
+				return
+		_move_into(i, range(HOTBAR, HOTBAR + PACK) if i < HOTBAR else range(0, HOTBAR))
+	else:
+		_move_into(i, range(HOTBAR, HOTBAR + PACK) + range(0, HOTBAR))
+
+
+## Moves as much of slot i's stack as fits into the target slots: onto
+## stacks of the same kind first, then into empty ones. True if any moved.
+func _move_into(i: int, targets: Array) -> bool:
+	var st = get_slot(i)
+	if st == null:
+		return false
+	var id: String = st["id"]
+	var n: int = st["n"]
+	var start := n
+	for pass_i in 2:
+		for t in targets:
+			if n <= 0:
+				break
+			var ts = get_slot(t)
+			if pass_i == 0 and ts != null and ts["id"] == id:
+				var room := slot_cap(t, id) - int(ts["n"])
+				if room > 0:
+					var put := mini(room, n)
+					ts["n"] = int(ts["n"]) + put
+					n -= put
+					set_slot(t, ts)
+			elif pass_i == 1 and ts == null and can_place(t, id):
+				var put := mini(slot_cap(t, id), n)
+				set_slot(t, {"id": id, "n": put})
+				n -= put
+	st["n"] = n
+	set_slot(i, st)
+	return n < start
+
+
+## Dragging a held stack across slots: left shares it out evenly, right
+## puts one in each.
+func inv_spread(indices: Array, button: int) -> void:
+	if cursor == null:
+		return
+	var id: String = cursor["id"]
+	var targets := []
+	for t in indices:
+		if t == OUTPUT or t == F_OUT or t < 0:
+			continue
+		var ts = get_slot(t)
+		if can_place(t, id) and (ts == null or (ts["id"] == id and int(ts["n"]) < slot_cap(t, id))):
+			targets.append(t)
+	if targets.is_empty():
+		return
+	var each := 1 if button == MOUSE_BUTTON_RIGHT else maxi(1, int(cursor["n"]) / targets.size())
+	for t in targets:
+		if cursor == null or int(cursor["n"]) <= 0:
+			break
+		var ts = get_slot(t)
+		var have: int = 0 if ts == null else int(ts["n"])
+		var put := mini(mini(each, int(cursor["n"])), slot_cap(t, id) - have)
+		set_slot(t, {"id": id, "n": have + put})
+		cursor["n"] = int(cursor["n"]) - put
+	if int(cursor["n"]) <= 0:
+		cursor = null
+	audio.play("ui_click", -8.0, 0.05)
+	_render_hotbar()
+
+
+## Double click while holding a stack: gather every stack of that kind
+## (from the pack, hotbar and crafting grid) onto it.
+func inv_gather(_i: int) -> void:
+	if cursor == null:
+		return
+	var id: String = cursor["id"]
+	var cap := stack_max(id)
+	var from: Array = range(0, slots.size()) + range(GRID0, GRID0 + 9)
+	for t in from:
+		if int(cursor["n"]) >= cap:
+			break
+		var ts = get_slot(t)
+		if ts == null or ts["id"] != id:
+			continue
+		var take := mini(int(ts["n"]), cap - int(cursor["n"]))
+		ts["n"] = int(ts["n"]) - take
+		cursor["n"] = int(cursor["n"]) + take
+		set_slot(t, ts)
+	audio.play("ui_click", -8.0, 0.05)
+	_render_hotbar()
+
+
+# ---------------------------------------------------------------- crafting grid
+
+func _grid_w() -> int:
+	return 3 if inv_mode == "table" else 2
+
+
+## The recipe the crafting grid makes right now, or {}.
+func _grid_recipe() -> Dictionary:
+	var r := Crafting.match_grid(grid, _grid_w(), _known_recipes())
+	if not r.is_empty() and r.get("once", false) and count(r["out"]) > 0:
+		return {}
+	return r
+
+
+## Takes what the grid makes: one craft onto the held stack, or with
+## shift as many as fit into your inventory.
+func _take_output(shift: bool) -> void:
+	var r := _grid_recipe()
+	if r.is_empty():
+		return
+	if shift:
+		var made := 0
+		while not r.is_empty() and made < 64:
+			if not _fits(r["out"], int(r["n"])):
+				break
+			_consume_grid()
+			_add_to_main(r["out"], int(r["n"]))
+			made += int(r["n"])
+			_on_crafted(r)
+			r = _grid_recipe()
+		return
+	if cursor == null:
+		cursor = {"id": r["out"], "n": int(r["n"])}
+	elif cursor["id"] == r["out"] and int(cursor["n"]) + int(r["n"]) <= stack_max(r["out"]):
+		cursor["n"] = int(cursor["n"]) + int(r["n"])
+	else:
+		return
+	_consume_grid()
+	_on_crafted(r)
+
+
+func _consume_grid() -> void:
+	for c in 9:
+		var s = grid[c]
+		if s != null:
+			s["n"] = int(s["n"]) - 1
+			grid[c] = s if int(s["n"]) > 0 else null
+
+
+## True if n more of an item would fit in the hotbar and pack.
+func _fits(id: String, n: int) -> bool:
+	var cap := stack_max(id)
+	for s in slots:
+		if s == null:
+			n -= cap
+		elif s["id"] == id:
+			n -= maxi(0, cap - int(s["n"]))
+		if n <= 0:
+			return true
+	return false
+
+
+## Puts whatever is on the crafting grid back in your inventory.
+func _clear_grid() -> void:
+	for c in 9:
+		if grid[c] != null:
+			var left := _add_to_main(grid[c]["id"], int(grid[c]["n"]))
+			if left > 0:
+				drop_item(grid[c]["id"], left, player.pos + Vector3(0, 0.6, 0), Vector3.UP * 2.0, 2.5)
+			grid[c] = null
+	_ghost = []
+
+
+## The recipes listed in the recipe book (ones you can make first).
+func _book_recipes() -> Array:
+	var known := _known_recipes()
+	var w := _grid_w()
+	var ok := []
+	var fits := []
+	var rest := []
+	for r in known:
+		if not Crafting.fits(r, w):
+			rest.append(r)
+		elif _can_make(r):
+			ok.append(r)
+		else:
+			fits.append(r)
+	return ok + fits + rest
+
+
+## True if your inventory and the grid hold enough for one craft.
+func _can_make(r: Dictionary) -> bool:
+	var need: Dictionary = r["need"]
+	for id in need:
+		var have := count(id)
+		for s in grid:
+			if s != null and s["id"] == id:
+				have += int(s["n"])
+		if have < int(need[id]):
+			return false
+	return not (r.get("once", false) and count(r["out"]) > 0)
+
+
+## Clicking a recipe in the book lays it out on the grid from your
+## inventory (shift: as many times as you can).
+func fill_recipe(k: int, shift: bool) -> void:
+	var book := _book_recipes()
+	if k < 0 or k >= book.size():
+		return
+	var r: Dictionary = book[k]
+	if not Crafting.fits(r, _grid_w()):
+		toast("That needs a workbench's 3 by 3 grid")
+		audio.play("deny", -6.0)
+		return
+	if cursor != null:
+		_return_held()
+	var lay := Crafting.layout(r)
+	var current := _grid_recipe()
+	if current.is_empty() or current["out"] != r["out"]:
+		_clear_grid()
+	var placed := 0
+	for t in (64 if shift else 1):
+		var can := true
+		for c in 9:
+			if lay[c] == "":
+				continue
+			if grid[c] != null and (grid[c]["id"] != lay[c] or int(grid[c]["n"]) >= stack_max(lay[c])):
+				can = false
+		for id in r["need"]:
+			if count(id) < int(r["need"][id]):
+				can = false
+		if not can:
+			break
+		for c in 9:
+			if lay[c] == "":
+				continue
+			remove_item(lay[c], 1)
+			if grid[c] == null:
+				grid[c] = {"id": lay[c], "n": 0}
+			grid[c]["n"] = int(grid[c]["n"]) + 1
+		placed += 1
+	if placed == 0:
+		# Not enough: show where everything goes.
+		if _grid_empty():
+			_ghost = lay
+		var miss := PackedStringArray()
+		for id in r["need"]:
+			if count(id) < int(r["need"][id]):
+				miss.append("%d %s" % [int(r["need"][id]) - count(id), items[id]["name"]])
+		if not miss.is_empty():
+			toast("You need " + ", ".join(miss) + " more")
+		audio.play("deny", -8.0)
+	else:
+		_ghost = []
+		audio.play("ui_click", -6.0, 0.05)
+	_render_hotbar()
+
+
+func _grid_empty() -> bool:
+	for s in grid:
+		if s != null:
+			return false
+	return true
+
+
+func book_toggle() -> void:
+	book_open = not book_open
+	_render_inv()
+
+
+func book_turn(d: int) -> void:
+	var pages := maxi(1, ceili(_book_recipes().size() / float(InvScreen.BOOK_PAGE)))
+	book_page = posmod(book_page + d, pages)
+	_render_inv()
+
+
+## Everything the inventory screen draws.
+func _inv_state() -> Dictionary:
+	var r := _grid_recipe()
+	var book := []
+	var w := _grid_w()
+	for b in _book_recipes():
+		var parts := PackedStringArray()
+		for id in b["need"]:
+			parts.append("%d %s (have %d)" % [int(b["need"][id]), items[id]["name"], count(id)])
+		var fits := Crafting.fits(b, w)
+		var tip := "%s%s\n%s" % [("%d " % int(b["n"])) if int(b["n"]) > 1 else "", items[b["out"]]["name"], "\n".join(parts)]
+		if not fits:
+			tip += "\nNeeds a workbench"
+		book.append({"id": b["out"], "item": items[b["out"]], "n": b["n"], "fits": fits, "ok": fits and _can_make(b), "tip": tip})
+	var f := {}
+	if inv_mode == "furnace":
+		var fu := _furnace()
+		f = {"in": fu["in"], "fuel": fu["fuel"], "out": fu["out"],
+			"burn": float(fu["burn"]) / maxf(0.01, float(fu["burn_max"])) if float(fu["burn"]) > 0.0 else 0.0,
+			"cook": float(fu["cook"])}
+	return {
+		"mode": inv_mode, "slots": slots, "armor": armor, "shield": offhand, "grid": grid,
+		"output": _stack(r.get("out", ""), int(r.get("n", 0))),
+		"ghost": _ghost, "furnace": f, "cursor": cursor, "items": items,
+		"armor_points": armor_points(), "book_open": book_open, "book_page": book_page, "book": book,
+	}
+
+
+func _render_inv() -> void:
+	hud.inv_screen.pad_slot = pad.inv_slot if pad != null else 0
+	hud.inv_screen.render(_inv_state())
+
+
+# ---------------------------------------------------------------- furnaces
+
+## A furnace's contents, by its block: {"in", "fuel", "out" (stacks or
+## null), "burn" (seconds of fuel left), "burn_max", "cook" (0..1)}.
+func _furnace(key := "") -> Dictionary:
+	if key == "":
+		key = _furnace_key
+	if not furnaces.has(key):
+		furnaces[key] = {"in": null, "fuel": null, "out": null, "burn": 0.0, "burn_max": 0.0, "cook": 0.0}
+	return furnaces[key]
+
+
+static func _bkey(p: Vector3i) -> String:
+	return "%d,%d,%d" % [p.x, p.y, p.z]
+
+
+## Furnaces burn and smelt whether or not you are looking.
+func _update_furnaces(dt: float) -> void:
+	if furnaces.is_empty():
+		return
+	for key in furnaces.keys():
+		var f: Dictionary = furnaces[key]
+		var src = f["in"]
+		var out = f["out"]
+		var makes: String = Crafting.SMELT.get(src["id"], "") if src != null else ""
+		var can: bool = makes != "" and (out == null or (out["id"] == makes and int(out["n"]) < stack_max(makes)))
+		if float(f["burn"]) <= 0.0 and can and f["fuel"] != null:
+			var fuel: Dictionary = f["fuel"]
+			f["burn"] = float(Crafting.FUEL.get(fuel["id"], 0.0))
+			f["burn_max"] = f["burn"]
+			fuel["n"] = int(fuel["n"]) - 1
+			if int(fuel["n"]) <= 0:
+				f["fuel"] = null
+		if float(f["burn"]) > 0.0:
+			f["burn"] = float(f["burn"]) - dt
+			if can:
+				f["cook"] = float(f["cook"]) + dt / Crafting.SMELT_TIME
+				if float(f["cook"]) >= 1.0:
+					f["cook"] = 0.0
+					src["n"] = int(src["n"]) - 1
+					if int(src["n"]) <= 0:
+						f["in"] = null
+					if out == null:
+						f["out"] = {"id": makes, "n": 1}
+					else:
+						out["n"] = int(out["n"]) + 1
+					if makes == "iron":
+						complete("iron")
+			else:
+				f["cook"] = 0.0
+		else:
+			f["cook"] = maxf(0.0, float(f["cook"]) - dt * 0.5)
+		if f["in"] == null and f["fuel"] == null and f["out"] == null and float(f["burn"]) <= 0.0 and key != _furnace_key:
+			furnaces.erase(key)
+	if hud.screens["inv"].visible and inv_mode == "furnace":
+		_furnace_redraw -= dt
+		if _furnace_redraw <= 0.0:
+			_furnace_redraw = 0.2
+			_render_inv()
+
+
+## A new stack {"id", "n"}, or null for none.
+func _stack(id: String, n: int) -> Variant:
+	if id == "" or n <= 0:
+		return null
+	return {"id": id, "n": n}
+
+
+## A broken furnace gives back what was in it.
+func _furnace_broken(bp: Vector3i) -> void:
+	var key := _bkey(bp)
+	if not furnaces.has(key):
+		return
+	var f: Dictionary = furnaces[key]
+	for k in ["in", "fuel", "out"]:
+		if f[k] != null:
+			add_item(f[k]["id"], int(f[k]["n"]))
+	furnaces.erase(key)
+
+
+# ---------------------------------------------------------------- armour
+
+## Armour points from everything you wear (0..20). Each point takes 4%
+## off the damage of a blow, so a full set of iron (15) takes 60% off.
+func armor_points() -> int:
+	var pts := 0
+	for a in armor:
+		if a != null:
+			pts += int(items[a["id"]].get("def", 0))
+	return mini(pts, 20)
+
+
+## Puts on the armour or shield in your hand (swapping with what you wore).
+func _equip_held() -> void:
+	var s = slots[sel]
+	if s == null:
+		return
+	var it: Dictionary = items[s["id"]]
+	var target := -1
+	if it.has("slot"):
+		target = ARMOR0 + ARMOR_SLOTS.find(it["slot"])
+	elif it.has("shield"):
+		target = SHIELD_SLOT
+	if target < 0:
+		return
+	var old = get_slot(target)
+	set_slot(target, {"id": s["id"], "n": 1})
+	s["n"] = int(s["n"]) - 1
+	slots[sel] = s if int(s["n"]) > 0 else null
+	if old != null:
+		if slots[sel] == null:
+			slots[sel] = old
+		else:
+			add_item(old["id"], int(old["n"]))
+	audio.play("shield_up", -4.0)
+	toast("Put on the %s" % it["name"])
+	_render_hotbar()
+
+
+# ---------------------------------------------------------------- items on the ground
+
+## An item lying on the ground: it falls, bobs, and is picked up when you
+## walk over it (once it has lain there for `delay` seconds).
+func drop_item(id: String, n: int, at: Vector3, vel: Vector3, delay := 1.5) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = item_mesh(id)
+	var sc := 0.28 if items[id].has("block") else 0.4
+	mi.scale = Vector3(sc, sc, sc)
+	mi.position = at
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	ground_items.append({"id": id, "n": n, "node": mi, "vel": vel, "t": delay, "age": 0.0})
+
+
+## Throws items out in front of you (from the inventory screen).
+func _throw(id: String, n: int) -> void:
+	var f := player.forward_flat()
+	drop_item(id, n, player.pos + Vector3(0, 1.3, 0) + f * 0.4, f * 4.0 + Vector3.UP * 2.5, 2.0)
+	audio.play("swing", -8.0)
+
+
+func _update_ground_items(dt: float) -> void:
+	var i := 0
+	while i < ground_items.size():
+		var g: Dictionary = ground_items[i]
+		var mi: MeshInstance3D = g["node"]
+		g["age"] = float(g["age"]) + dt
+		g["t"] = float(g["t"]) - dt
+		var v: Vector3 = g["vel"]
+		v.y -= 18.0 * dt
+		var p := mi.position + v * dt
+		if world.solid_at(p - Vector3(0, 0.18, 0)):
+			p.y = floorf(p.y - 0.18) + 1.18
+			v = Vector3(v.x * 0.5, 0.0, v.z * 0.5) if absf(v.y) < 3.0 else Vector3(v.x * 0.4, -v.y * 0.2, v.z * 0.4)
+		if world.solid_at(Vector3(p.x, p.y, mi.position.z)) or world.solid_at(Vector3(mi.position.x, p.y, p.z)):
+			p.x = mi.position.x
+			p.z = mi.position.z
+			v.x = 0.0
+			v.z = 0.0
+		g["vel"] = v
+		mi.position = p
+		mi.rotation.y += dt * 1.8
+		if float(g["age"]) > 300.0:
+			mi.queue_free()
+			ground_items.remove_at(i)
+			continue
+		if float(g["t"]) <= 0.0 and not player.dead and mi.position.distance_to(player.pos + Vector3(0, 0.6, 0)) < 1.6:
+			var left := _add_to_main(g["id"], int(g["n"]))
+			if left < int(g["n"]):
+				audio.play("pickup", -6.0, 0.1)
+				_render_hotbar()
+			if left <= 0:
+				mi.queue_free()
+				ground_items.remove_at(i)
+				continue
+			g["n"] = left
+		i += 1
 
 
 # ---------------------------------------------------------------- quest
@@ -1003,6 +1712,7 @@ func _render_quest() -> void:
 		var text: String = g["text"]
 		if g["id"] == "caches":
 			text = "Find the lost caches (%d/%d)" % [caches_found, CACHE_COUNT]
+		text = text.replace("(C)", "(%s)" % hud.prompt_key("craft")).replace("(M)", "(%s)" % hud.prompt_key("map"))
 		extra.append({"text": text, "done": done.has(g["id"])})
 	var others := 0
 	for i in quests.size():
@@ -1159,7 +1869,7 @@ func _talk_to_bryn() -> void:
 		])
 	elif not done.has("glider"):
 		_say("Bryn", [
-			"Leaves come from any tree, and sticks from planks. Press C to craft. Eight leaves and four sticks make a Leaf Glider.",
+			"Leaves come from any tree, and sticks from planks. Four planks make a workbench; stand by it and press C to craft. Five leaves and three sticks make a Leaf Glider.",
 		])
 	else:
 		_say("Bryn", [
@@ -1247,16 +1957,19 @@ func hurt_player(amount: int, from, attacker = null) -> void:
 		return
 	if from != null and _try_block(from, attacker):
 		return
-	var armor := best_armor()
-	if armor > 0 and from != null:
-		if _rng.randf() < (0.25 if armor == 1 else 0.4):
+	var pts := armor_points()
+	if pts > 0 and from != null:
+		# Armour takes 4% off per point; what is left over carries to the
+		# next blow, so light hits still add up.
+		var dmg := float(amount) * (1.0 - pts * 0.04) + _dmg_carry
+		var whole := floori(dmg)
+		_dmg_carry = dmg - whole
+		if whole <= 0:
 			player.invuln = 0.5
 			fx.sparks(player.pos + Vector3(0, 1.0, 0))
 			audio.play("shield_block", -6.0)
-			toast("Your armour turned the blow")
 			return
-		if armor >= 2 and amount >= 2:
-			amount -= 1
+		amount = whole
 	player.hp -= amount
 	player.invuln = 0.7
 	player.regen_t = 0.0
@@ -1281,15 +1994,6 @@ func hurt_player(amount: int, from, attacker = null) -> void:
 
 
 # ---------------------------------------------------------------- food, armour, axes
-
-## The best armour in your inventory: 0 none, 1 hide, 2 iron.
-func best_armor() -> int:
-	var best := 0
-	for s in slots:
-		if s != null:
-			best = maxi(best, int(items[s["id"]].get("armor", 0)))
-	return best
-
 
 ## Eats the food in your hand: Roast heals two hearts, raw meat half a heart.
 func _eat() -> void:
@@ -1364,20 +2068,12 @@ func _log_near(p: Vector3i, trunk: Vector3i) -> bool:
 
 # ---------------------------------------------------------------- shield
 
-## The best shield in your inventory, or {} if you have none.
+## The shield in your shield slot, or {} if there is none.
 func best_shield() -> Dictionary:
-	var best := {}
-	var best_id := ""
-	for s in slots:
-		if s == null:
-			continue
-		var it: Dictionary = items[s["id"]]
-		if it.get("shield", 0) > best.get("shield", 0):
-			best = it
-			best_id = s["id"]
-	if best_id != "":
-		best = best.duplicate()
-		best["id"] = best_id
+	if offhand == null:
+		return {}
+	var best: Dictionary = items[offhand["id"]].duplicate()
+	best["id"] = offhand["id"]
 	return best
 
 
@@ -1398,7 +2094,14 @@ func _update_shield(dt: float) -> void:
 			player._turn_toward(player.cam_yaw, 16.0 * dt)
 	if block_held and sh.is_empty() and not _shield_hint:
 		_shield_hint = true
-		toast("No shield yet: make a Wooden Shield at a workbench (5 planks, 1 stick)")
+		var have := false
+		for s in slots:
+			if s != null and items[s["id"]].has("shield"):
+				have = true
+		if have:
+			toast("Put your shield in the shield slot (%s opens your inventory)" % hud.prompt_key("inv"))
+		else:
+			toast("No shield yet: make a Wooden Shield at a workbench (6 planks, 1 stick)")
 
 
 ## A hit from the front while your shield is up is blocked: it costs some
@@ -1495,94 +2198,65 @@ func _pause() -> void:
 
 
 func _toggle_craft() -> void:
-	if hud.screens["craft"].visible:
+	open_crafting()
+
+
+## C, the Craft button or the controller's crafting button: the workbench
+## you stand by (3 by 3 grid), or your inventory's 2 by 2 grid.
+func open_crafting() -> void:
+	if hud.screens["inv"].visible:
 		_resume()
-	elif running and not talking():
-		running = false
-		mouse_down = false
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		hud.render_recipes(_recipe_rows())
-		hud.show_screen("craft")
+		return
+	var bench = _find_block(World.WORKBENCH)
+	if bench != null:
+		open_station("table", bench)
+	else:
+		_open_inv("inv")
+		if not _craft_hinted:
+			_craft_hinted = true
+			toast("Big recipes need a workbench: stand by one (or use it) for a 3 by 3 grid")
 
 
 func _toggle_inventory() -> void:
 	if hud.screens["inv"].visible:
 		_resume()
-	elif running and not talking():
-		running = false
-		mouse_down = false
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		hud.pad_slot = pad.inv_slot if pad != null else sel
-		hud.render_inventory(slots, cursor, items)
-		hud.show_screen("inv")
-
-
-## Inventory clicks, like a block game: left click picks up or puts down a
-## stack (swapping or merging), right click takes half or puts down one,
-## shift-click moves a stack between the hotbar and the pack. Slot -1 is the bin.
-func _inv_click(i: int, button: int, shift: bool) -> void:
-	if i < 0:
-		if cursor != null:
-			audio.play("break_soft", -6.0)
-			toast("Threw away %d %s" % [cursor["n"], items[cursor["id"]]["name"]])
-			cursor = null
 	else:
-		var st = slots[i]
-		if shift and button == MOUSE_BUTTON_LEFT and cursor == null:
-			if st != null:
-				var to_pack := i < HOTBAR
-				var lo := HOTBAR if to_pack else 0
-				var hi := HOTBAR + PACK if to_pack else HOTBAR
-				var target := -1
-				for j in range(lo, hi):
-					if slots[j] != null and slots[j]["id"] == st["id"]:
-						target = j
-						break
-				if target < 0:
-					for j in range(lo, hi):
-						if slots[j] == null:
-							target = j
-							break
-				if target >= 0:
-					if slots[target] == null:
-						slots[target] = st
-					else:
-						slots[target]["n"] = int(slots[target]["n"]) + int(st["n"])
-					slots[i] = null
-		elif button == MOUSE_BUTTON_LEFT:
-			if cursor == null:
-				cursor = st
-				slots[i] = null
-			elif st == null:
-				slots[i] = cursor
-				cursor = null
-			elif st["id"] == cursor["id"]:
-				st["n"] = int(st["n"]) + int(cursor["n"])
-				cursor = null
-			else:
-				slots[i] = cursor
-				cursor = st
-		elif button == MOUSE_BUTTON_RIGHT:
-			if cursor == null and st != null:
-				var half := ceili(int(st["n"]) / 2.0)
-				cursor = {"id": st["id"], "n": half}
-				st["n"] = int(st["n"]) - half
-				if int(st["n"]) <= 0:
-					slots[i] = null
-			elif cursor != null and (st == null or st["id"] == cursor["id"]):
-				if st == null:
-					slots[i] = {"id": cursor["id"], "n": 1}
-				else:
-					st["n"] = int(st["n"]) + 1
-				cursor["n"] = int(cursor["n"]) - 1
-				if int(cursor["n"]) <= 0:
-					cursor = null
-	audio.play("ui_click", -8.0, 0.05)
-	_render_hotbar()
+		_open_inv("inv")
 
 
-## Puts a stack still held in the inventory screen back into the inventory.
+## Opens a workbench ("table") or furnace at block bp.
+func open_station(kind: String, bp: Vector3i) -> void:
+	_furnace_key = _bkey(bp) if kind == "furnace" else ""
+	_open_inv(kind)
+	audio.play("chest_open" if kind == "furnace" else "craft", -8.0)
+
+
+func _open_inv(mode: String) -> void:
+	if not running or talking() or player.dead:
+		return
+	running = false
+	mouse_down = false
+	block_held = false
+	inv_mode = mode
+	_ghost = []
+	book_page = 0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if pad != null:
+		pad.inv_slot = 0
+	_render_inv()
+	hud.show_screen("inv")
+
+
+## Closing the inventory: the stack you hold and anything left on the
+## crafting grid go back into your pack (or drop if it is full).
 func _return_cursor() -> void:
+	_return_held()
+	_clear_grid()
+	inv_mode = "inv"
+	_furnace_key = ""
+
+
+func _return_held() -> void:
 	if cursor == null:
 		return
 	var c: Dictionary = cursor
@@ -1627,9 +2301,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# hand, holding it raises your shield.
 			if not mb.pressed:
 				block_held = false
-			elif sel_item().has("block") or sel_item().has("food"):
-				_place_block()
-			else:
+			elif not secondary_action():
 				block_held = true
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			select_slot(sel - 1)
@@ -1662,12 +2334,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif code == KEY_M:
 			toggle_map()
 		elif code == KEY_C:
-			if hud.screens["inv"].visible:
-				_resume()
-			_toggle_craft()
+			open_crafting()
 		elif code == KEY_E or code == KEY_I or code == KEY_TAB:
-			if hud.screens["craft"].visible:
-				_resume()
 			_toggle_inventory()
 		elif code == KEY_ESCAPE:
 			if running and talking():
@@ -1675,7 +2343,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.hide_dialog()
 			elif running:
 				_pause()
-			elif hud.screens["craft"].visible or hud.screens["inv"].visible or hud.screens["map"].visible or hud.screens["journal"].visible:
+			elif hud.screens["inv"].visible or hud.screens["map"].visible or hud.screens["journal"].visible:
 				_resume()
 		elif not running:
 			return
@@ -1705,7 +2373,31 @@ func toggle_view() -> void:
 
 # Used by the on-screen controls (touch.gd) and the controller (pad.gd).
 func place_block() -> void:
-	_place_block()
+	secondary_action()
+
+
+## Right click (the controller's left trigger, the phone's Place button):
+## opens a workbench or furnace you look at, puts on armour or a shield
+## in your hand, eats food or places a block. Returns false if it did
+## none of these (then holding it raises your shield).
+func secondary_action() -> bool:
+	var tg := _current_target()
+	if tg.has("block") and not talking():
+		var b: int = tg["block"]["b"]
+		if b == World.WORKBENCH:
+			open_station("table", tg["block"]["pos"])
+			return true
+		if b == World.FURNACE:
+			open_station("furnace", tg["block"]["pos"])
+			return true
+	var it := sel_item()
+	if it.has("slot") or (it.has("shield") and (offhand == null or offhand["id"] != slots[sel]["id"])):
+		_equip_held()
+		return true
+	if it.has("block") or it.has("food"):
+		_place_block()
+		return true
+	return false
 
 
 func interact() -> void:
@@ -1727,7 +2419,7 @@ func inv_click(i: int, button: int, shift: bool) -> void:
 
 ## Closes the crafting, inventory or map screen and goes back to the world.
 func close_menu() -> void:
-	if hud.screens["craft"].visible or hud.screens["inv"].visible or hud.screens["map"].visible or hud.screens["journal"].visible:
+	if hud.screens["inv"].visible or hud.screens["map"].visible or hud.screens["journal"].visible:
 		_resume()
 
 
@@ -1744,22 +2436,18 @@ func pause() -> void:
 
 
 func toggle_inventory() -> void:
-	if hud.screens["craft"].visible:
-		_resume()
 	_toggle_inventory()
 
 
 func toggle_craft() -> void:
-	if hud.screens["inv"].visible:
-		_resume()
-	_toggle_craft()
+	open_crafting()
 
 
 func toggle_map() -> void:
 	if hud.screens["map"].visible:
 		_resume()
 		return
-	if hud.screens["craft"].visible or hud.screens["inv"].visible:
+	if hud.screens["inv"].visible:
 		_resume()
 	if not running or talking():
 		return
@@ -1769,8 +2457,51 @@ func toggle_map() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	map.reveal(world, player.pos, _sight(), true)
 	_update_map_view(true)
+	_warp_pick = ""
+	hud.render_warps(warps.list_for_map(player.pos), not player.dead)
 	hud.show_screen("map")
 	audio.play("map_open", -4.0)
+
+
+## Fast travel to a woken waystone (from the map's list or a tap on it).
+func travel_to(key: String) -> void:
+	if not warps.active.has(key) or player.dead or not started:
+		return
+	var w: Dictionary = warps.active[key]
+	var at := Warps.arrive_at(w)
+	if Vector2(at.x - player.pos.x, at.z - player.pos.z).length() < 6.0:
+		return
+	fx.sparks(player.pos + Vector3(0, 1.0, 0), true)
+	player.stop_glide()
+	player.mode = "walk"
+	player.pos = at
+	player.vel = Vector3.ZERO
+	# Make sure there is room to stand (a player may have built there).
+	while player.pos.y < World.H - 2 and (world.solid_at(player.pos + Vector3(0, 0.1, 0)) or world.solid_at(player.pos + Vector3(0, 1.2, 0))):
+		player.pos.y += 1.0
+	player.cam_yaw = PI
+	player.yaw = PI
+	_resume()
+	world.stream(player.pos)
+	player.update_camera(0.0)
+	hud.show_banner(str(w["name"]), "Fast travel")
+	audio.play("node", -6.0)
+	fx.sparks(player.pos + Vector3(0, 1.0, 0), true)
+	complete("warp")
+
+
+## A tap on the map: on a woken waystone it picks it; a second tap travels.
+func _map_tapped(at: Vector2) -> void:
+	var key := warps.at_map_point(at, 14.0 / hud.map_view.zoom + 2.0)
+	if key == "":
+		_warp_pick = ""
+		return
+	if key == _warp_pick:
+		travel_to(key)
+		return
+	_warp_pick = key
+	hud.map_info.text = "%s: tap again to travel there" % warps.active[key]["name"]
+	audio.play("ui_click", -6.0)
 
 
 ## J (or Journal on the pause screen): everything learned about the world.
@@ -1778,7 +2509,7 @@ func toggle_journal() -> void:
 	if hud.screens["journal"].visible:
 		_resume()
 		return
-	if hud.screens["craft"].visible or hud.screens["inv"].visible or hud.screens["map"].visible:
+	if hud.screens["inv"].visible or hud.screens["map"].visible:
 		_resume()
 	if talking() or not started:
 		return
@@ -1899,6 +2630,12 @@ func _interaction() -> Dictionary:
 		return {"text": "F  Restore the Thread Node", "do": _restore_node if which == "hollow" else _restore_shrine_node}
 	if b == World.CHEST:
 		return {"text": "F  Open the chest", "do": func() -> void: _open_chest(bp)}
+	if b == World.WORKBENCH:
+		return {"text": "F  Use the workbench", "do": func() -> void: open_station("table", bp)}
+	if b == World.FURNACE:
+		return {"text": "F  Use the furnace", "do": func() -> void: open_station("furnace", bp)}
+	if b == World.LOOMSTONE and warps.is_pillar(bp):
+		return {"text": "F  Travel to a waystone", "do": toggle_map}
 	if b == World.CRATE:
 		return {"text": "F  Push the crate", "do": func() -> void: _push_crate(bp)}
 	return {}
@@ -1945,6 +2682,7 @@ func _process(delta: float) -> void:
 				e.respawn_t = 3.0 + _rng.randf() * 8.0
 			e.update(dt, world, player, self)
 		realm.update(dt)
+		warps.update(dt)
 		_update_shield(dt)
 		_update_interaction(dt)
 		_update_hollow()
@@ -1980,6 +2718,9 @@ func _process(delta: float) -> void:
 	fx.update(dt, player.pos, player.vel, smoothstep(0.0, -0.2, atmos.sun_height), _dark > 0.5, player.mode == "glide")
 	_update_shadows()
 	_update_drops(dt)
+	_update_furnaces(dt)
+	if running:
+		_update_ground_items(dt)
 
 	var st := player.stamina / player.max_stamina
 	hud.set_stamina(st, player.exhausted or st < 0.25)
@@ -2084,6 +2825,7 @@ func map_markers() -> Array:
 	if map.explored(wren.pos.x, wren.pos.z):
 		out.append({"pos": Vector2(wren.pos.x, wren.pos.z), "color": Color("e6d3a8"), "label": "Wren"})
 	out.append_array(realm.map_markers())
+	out.append_array(warps.map_markers(player.pos))
 	var t = _quest_target()
 	if t != null:
 		var tv: Vector3 = t
@@ -2675,6 +3417,8 @@ func _update_interaction(dt: float) -> void:
 				fx.block_bits(Vector3(bp) + Vector3(0.5, 0.5, 0.5), block_color(b), true)
 			if _break_progress >= 1.0:
 				world.set_block(bp.x, bp.y, bp.z, World.AIR)
+				if b == World.FURNACE:
+					_furnace_broken(bp)
 				fx.block_bits(Vector3(bp) + Vector3(0.5, 0.5, 0.5), block_color(b))
 				audio.play_at(break_sound.get(b, "break_soft"), Vector3(bp) + Vector3(0.5, 0.5, 0.5), -2.0)
 				if drops.has(b):
@@ -2699,7 +3443,7 @@ func _update_interaction(dt: float) -> void:
 					_fell_tree(bp)
 				elif b == World.LOG and count("waxe") + count("saxe") + count("iaxe") == 0 and not done.has("axe") and not _axe_hint:
 					_axe_hint = true
-					toast("Tip: an axe (3 planks, 2 sticks) chops wood fast and fells whole trees")
+					toast("Tip: an axe (3 planks, 2 sticks, at a workbench) chops wood fast and fells whole trees")
 				_break_progress = 0.0
 				_break_key = Vector3i(-1, -1, -1)
 				breaking = false
@@ -2754,7 +3498,7 @@ func _notification(what: int) -> void:
 			hud.hide_dialog()
 		elif running:
 			_pause()
-		elif hud.screens["craft"].visible or hud.screens["inv"].visible:
+		elif hud.screens["inv"].visible or hud.screens["map"].visible:
 			_resume()
 
 
@@ -2778,13 +3522,33 @@ func save_data() -> Dictionary:
 			packed.append(null)
 		else:
 			packed.append({"id": s["id"], "n": int(s["n"])})
-	var cur = cursor
-	if cur != null:
-		# A stack held on the mouse goes back into the pack.
+	# A stack held on the mouse, and anything on the crafting grid, goes
+	# back into the pack (or is kept on the ground if the pack is full).
+	var loose: Array = []
+	var held: Array = grid.duplicate()
+	held.append(cursor)
+	for cur in held:
+		if cur == null:
+			continue
+		var placed := false
 		for i in packed.size():
 			if packed[i] == null:
 				packed[i] = {"id": cur["id"], "n": int(cur["n"])}
+				placed = true
 				break
+		if not placed:
+			loose.append({"id": cur["id"], "n": int(cur["n"]), "pos": player.pos + Vector3(0, 0.5, 0)})
+	for g in ground_items:
+		loose.append({"id": g["id"], "n": int(g["n"]), "pos": (g["node"] as Node3D).position})
+	var worn: Array = []
+	for a in armor:
+		worn.append(_stack(a["id"], 1) if a != null else _stack("", 0))
+	var fur := {}
+	for key in furnaces:
+		var f: Dictionary = furnaces[key]
+		if key == "":
+			continue
+		fur[key] = {"in": f["in"], "fuel": f["fuel"], "out": f["out"], "burn": float(f["burn"]), "burn_max": float(f["burn_max"]), "cook": float(f["cook"])}
 	return {
 		"version": SAVE_VERSION,
 		"seed": World.SEED,
@@ -2796,6 +3560,12 @@ func save_data() -> Dictionary:
 			"wings": p.wings, "first_person": p.first_person,
 		},
 		"slots": packed,
+		"armor": worn,
+		"offhand": _stack(offhand["id"], 1) if offhand != null else _stack("", 0),
+		"furnaces": fur.duplicate(true),
+		"ground": loose,
+		"waystones": warps.to_save(),
+		"book_open": book_open,
 		"sel": sel,
 		"done": done.keys(),
 		"tracked": tracked,
@@ -2885,8 +3655,43 @@ func apply_save(d: Dictionary) -> void:
 	var saved: Array = d.get("slots", [])
 	for i in mini(saved.size(), slots.size()):
 		var s = saved[i]
-		if s != null and items.has(s["id"]):
-			slots[i] = {"id": s["id"], "n": int(s["n"])}
+		if s == null:
+			continue
+		var id: String = OLD_IDS.get(s["id"], s["id"])
+		if items.has(id):
+			slots[i] = {"id": id, "n": int(s["n"])}
+	_split_big_stacks()
+	armor = [null, null, null, null]
+	var worn = d.get("armor")
+	if worn is Array:
+		for j in mini(4, worn.size()):
+			if worn[j] != null and items.has(worn[j]["id"]):
+				armor[j] = {"id": worn[j]["id"], "n": 1}
+	else:
+		# Saves from before armour slots: armour worked from the pack, so
+		# put the best chest piece on.
+		_wear_best_from_pack()
+	offhand = null
+	if d.has("offhand"):
+		var oh = d["offhand"]
+		if oh != null and items.has(oh["id"]):
+			offhand = {"id": oh["id"], "n": 1}
+	else:
+		# Before the shield slot the best shield in the pack was used.
+		_wear_best_from_pack(true)
+	furnaces.clear()
+	var fur = d.get("furnaces", {})
+	if fur is Dictionary:
+		for key in fur:
+			furnaces[key] = (fur[key] as Dictionary).duplicate(true)
+	for g in ground_items:
+		(g["node"] as Node).queue_free()
+	ground_items.clear()
+	for g in d.get("ground", []):
+		if items.has(g["id"]):
+			drop_item(g["id"], int(g["n"]), g["pos"], Vector3.ZERO, 0.5)
+	warps.from_save(d.get("waystones", {}))
+	book_open = d.get("book_open", true)
 	sel = clampi(d.get("sel", 0), 0, HOTBAR - 1)
 	done.clear()
 	for id in d.get("done", []):
@@ -2931,6 +3736,52 @@ func apply_save(d: Dictionary) -> void:
 	_render_quest()
 	_render_hotbar()
 	hud.set_hearts(player.hp, player.max_hp)
+
+
+## Item ids renamed since older saves.
+const OLD_IDS := {"hidearmor": "hchest", "ironarmor": "ichest"}
+
+
+## Older saves let stacks grow without limit: split anything over a full
+## stack into empty slots (what doesn't fit stays as it is).
+func _split_big_stacks() -> void:
+	for i in slots.size():
+		var s = slots[i]
+		if s == null:
+			continue
+		var cap := stack_max(s["id"])
+		while int(s["n"]) > cap:
+			var free := slots.find(null)
+			if free < 0:
+				break
+			slots[free] = {"id": s["id"], "n": cap}
+			s["n"] = int(s["n"]) - cap
+
+
+## Puts on the best armour piece for each empty slot (or the best shield)
+## from the pack, for saves made before you could wear them.
+func _wear_best_from_pack(shield := false) -> void:
+	for i in slots.size():
+		var s = slots[i]
+		if s == null:
+			continue
+		var it: Dictionary = items[s["id"]]
+		var target := -1
+		if shield and it.has("shield"):
+			if offhand == null or int(it["shield"]) > int(items[offhand["id"]]["shield"]):
+				target = SHIELD_SLOT
+		elif not shield and it.has("slot"):
+			var j := ARMOR_SLOTS.find(it["slot"])
+			if armor[j] == null or int(it["def"]) > int(items[armor[j]["id"]]["def"]):
+				target = ARMOR0 + j
+		if target < 0:
+			continue
+		var old = get_slot(target)
+		set_slot(target, {"id": s["id"], "n": 1})
+		s["n"] = int(s["n"]) - 1
+		slots[i] = s if int(s["n"]) > 0 else null
+		if old != null:
+			_add_to_main(old["id"], 1)
 
 
 ## The start screen's New world button: asks once more, then throws the

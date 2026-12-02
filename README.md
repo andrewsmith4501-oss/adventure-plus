@@ -45,7 +45,7 @@ The game runs on Android phones as an app. You need an APK (the Android app file
 | Hotbar slots | Tap to choose |
 | Map, Bag, Craft, Quest, View, II | Map, inventory, crafting, switch quest, first or third person, pause |
 
-In the inventory, the **Tap** button switches what a tap does: move a stack, take half (or put down one), or quick-move between pack and hotbar.
+In the inventory you can tap a stack and tap again to put it down, or drag it with your finger to another slot. The **Tap** button switches what a tap does: move a stack, take half (or put down one), or quick-move (armour onto you, between pack and hotbar). Tap outside the panels to drop the stack you hold.
 
 On a computer with a touchscreen the same controls appear when you touch the screen, and hide again when you press a key.
 
@@ -94,13 +94,14 @@ What the web version does differently:
 | Space | Jump. In the air: open or close the glider. On a wall: leap up |
 | Shift | Sprint. On a wall or glider: let go |
 | Left click | Hold to break a block, click to attack |
-| Right click | Place the selected block, or eat the food in your hand. With anything else in hand (a sword, nothing), hold to raise your shield |
+| Right click | Place the selected block, eat the food in your hand, or put on the armour or shield in your hand. On a workbench or furnace: use it. With anything else in hand (a sword, nothing), hold to raise your shield |
 | X | Hold to raise your shield, whatever you hold |
 | M | Map: drag to move around, scroll to zoom, M or Esc to close |
 | 1 to 9, mouse wheel | Choose a hotbar slot |
 | F | Talk, read a tablet or a job board, use a Thread Node, open a chest, push a crate (also advances dialogue) |
-| C | Crafting (some recipes need a workbench nearby) |
-| E or I | Inventory: a 27-slot pack plus the hotbar. Click to move stacks, right-click to split, shift-click to swap between pack and hotbar, and a bin to throw things away |
+| C | Crafting: the workbench you stand by (3 by 3 grid), or your inventory's 2 by 2 grid |
+| E or I | Inventory (see **Inventory and crafting** below) |
+| M | Map. Pick a waystone in the list (or click one twice on the map) to travel there |
 | Q | Switch which quest is shown on screen |
 | J | Journal: everything you've learned about the world (also on the pause screen) |
 | 1 to 4, or W/S then F | Pick an answer when someone asks you to choose (or a merchant's trade) |
@@ -126,7 +127,7 @@ Any Xbox, PlayStation or Switch controller works (USB or Bluetooth, on a compute
 | View / Create | Map (sticks move it, triggers zoom, Y finds you) |
 | Menu / Options | Pause |
 
-In menus the D-pad or left stick moves between buttons and A presses. In the inventory the D-pad moves a highlight over the slots: A picks up or puts down a stack, X takes half or puts down one, Y moves a stack between the pack and the hotbar, and the bin is below the hotbar.
+In menus the D-pad or left stick moves between buttons and A presses. In the inventory the D-pad moves a highlight over the slots (and the recipe book, and the crafting output): A picks up or puts down a stack, X takes half or puts down one, Y quick-moves a stack, LB shows or hides the recipe book, RB turns its page, View drops the held stack, and the bin is below the hotbar. On the map, D-pad left and right pick a waystone and A travels there.
 
 ## What's in the game
 
@@ -146,7 +147,7 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 
 **Wren and the bridge.** Wren, a tinkerer, is stuck with a cart by the river north-east of camp. Build a dry bridge across the river near the two red flag posts (any blocks and any height, as long as each step is at most one block) and Wren crosses it, moves to camp and sets up a workbench. The reward is the recipes for ladders and spring pads.
 
-**Workbench and new blocks.** Craft a workbench from 4 planks. Standing near one unlocks Stone Bricks, Thatch and Lanterns, and after Wren's quest, Ladders (climb without using stamina, and they stick to anything, even Loomstone) and Spring Pads (step on one to be flung about six blocks up; open your glider at the top).
+**Workbench and new blocks.** Craft a workbench from 4 planks in a square. Its 3 by 3 grid makes tools, weapons, shields, armour and furnaces; Stone Bricks, Thatch and Lanterns fit in your pocket grid. After Wren's quest you can also make Ladders (climb without using stamina, and they stick to anything, even Loomstone) and Spring Pads (step on one to be flung about six blocks up; open your glider at the top).
 
 **The Hearthroot Shrine.** A Loomwright shrine built into the hills south-east of camp, across the river. Three rooms: push a crate onto a heavy plate, then get two crates onto two plates in the crate hall (a tablet slides the crates back if one gets stuck), then build your way up a smooth Loomstone ledge to restore the Thread Node. The reward is a Stamina Vessel (a bigger stamina ring).
 
@@ -160,7 +161,7 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 
 **Map.** Press **M** (or **Map** on a phone) for a map that fills in as you explore. Everything within about 40 blocks of you is drawn from above as you go, in the colours of the ground (grass, sand, snow, stone, trees, water shaded by depth, hills with light and shadow); places you have never been stay dark. Climb or glide high and you see further (up to 70 blocks); underground you only map what is close. It marks you (an arrow pointing the way you face), the camp, your quest's next stop, and places you've found: the Windworn Hollow, the Hearthroot Shrine, Needle Rock and Wren. Drag to look around, scroll or pinch to zoom, and **Find me** jumps back to you. The explored map is saved with your world, chunk by chunk, so the endless wild lands only cost what you've seen.
 
-**Shields.** Make a **Wooden Shield** (5 planks, 1 stick) or an **Iron Shield** (3 iron ingots, 2 planks) at a workbench. A shield works from anywhere in your inventory (the best one is used) and is worn on your back. Hold **right click** (with a sword or empty hand; with a block in hand right click still places it), **X**, or **Block** on a phone to raise it: you turn to face where the camera looks and walk at half speed, and can't attack or sprint. Hits from the front are blocked: no heart lost, the Thornling bounces back, and it costs stamina instead (22 for wood, 11 for iron). Raise the shield just as a hit lands (within 0.3 seconds) for a **perfect block**: it costs nothing and stuns the Thornling for a moment, a good time to strike. Hits from the side or behind still get through, and if a block costs more stamina than you have, your guard breaks. New side goals: block a Thornling, and land a perfect block.
+**Shields.** Make a **Wooden Shield** (6 planks, 1 stick) or an **Iron Shield** (6 iron ingots, 1 plank) at a workbench, and put it in the **shield slot** in your inventory (or hold it and right click). It is worn on your back. Hold **right click** (with a sword or empty hand; with a block in hand right click still places it), **X**, or **Block** on a phone to raise it: you turn to face where the camera looks and walk at half speed, and can't attack or sprint. Hits from the front are blocked: no heart lost, the Thornling bounces back, and it costs stamina instead (22 for wood, 11 for iron). Raise the shield just as a hit lands (within 0.3 seconds) for a **perfect block**: it costs nothing and stuns the Thornling for a moment, a good time to strike. Hits from the side or behind still get through, and if a block costs more stamina than you have, your guard breaks. New side goals: block a Thornling, and land a perfect block.
 
 **Towns and kingdoms.** The wild lands are full of people now. Villages stand all over them (one in most 144-block squares): a ring of houses round a hearth fire, with paths to every door, lantern posts, a job board, chickens, and sheep or goats. Each village belongs to one of the three peoples of Tessaren, and looks like it: the **Hearthfolk** of the plains and forests (plank houses with thatch roofs), the **Sunwrought** of the dunes and badlands (red clay houses with flat roofs and a furnace inside) and the **Frostfolk** of the snowy pines (log cabins with snow on the roof). Rarer and much bigger are the **capitals**, the seats of the kingdoms: brick walls with battlements, corner towers with flags, a gate, a street of houses, two market stalls and a keep with a great hall, a red carpet and a throne, where the queen, king or jarl holds court. Every village within reach of a capital belongs to its kingdom (the Kingdom of Rushford, the Dominion of Emberforge, the Jarldom of Rimeholt...), and its guards wear the kingdom's colours. Walking into a town shows its name and its kingdom. Towns are safe: no monsters appear near them, and guards strike any that come close.
 
@@ -177,7 +178,18 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 
 **Axes.** Make a **Wooden Axe** (3 planks, 2 sticks) or a **Stone Axe** (3 stone, 2 sticks) anywhere, or an **Iron Axe** (3 iron, 2 sticks) at a workbench. Axes chop logs, planks, workbenches, ladders, leaves and cactus several times faster than bare hands, and chopping the **bottom log** of a tree fells the whole tree: the trunk and the crown of leaves come down at once and the logs (and some leaves and sticks) go into your pack. (Log posts and walls without leaves on top don't fall.) Axes also make good weapons, hitting harder than a sword of the same material (Iron Axe 5) but swinging slower.
 
-**Food and armour.** Eat with **right click** (or Place on a phone, LT on a controller) while holding food: **Raw Meat** heals half a heart, a **Roast** two hearts. Roast meat at a furnace (2 meat and 1 coal, or 1 meat and 1 log). **Hide Armour** (6 hide) and **Iron Armour** (5 iron, 2 hide, 2 wool), made at a workbench, work from anywhere in your inventory: a quarter (hide) or two fifths (iron) of all blows glance off, and iron also softens the heavy ones.
+**Food and armour.** Eat with **right click** (or Place on a phone, LT on a controller) while holding food: **Raw Meat** heals half a heart, a **Roast** two hearts. Roast meat in a furnace. Armour is below.
+
+**Inventory and crafting.** The inventory works like a block game's. At the top are four armour slots (head, chest, legs, feet) beside a figure of you wearing them, your armour points, the **shield slot**, and a 2 by 2 crafting grid with its output slot; below are the three rows of your pack and the hotbar. Stacks hold up to 64 (tools, weapons, armour and shields 1 each).
+- **Click** picks up a stack and puts it down (merging with the same kind, or swapping). **Right click** takes half, or puts down one. **Drag** a stack from one slot and let go on another to move it. Holding a stack, **drag across slots** to share it out evenly (right button: one in each). **Double click** gathers every stack of that kind onto the one you hold. **Shift-click** quick-moves: armour onto you, the shield into its slot, ore and fuel into a furnace, and between the pack and hotbar. Click outside the panels to drop the held stack on the ground (walk over it to pick it up again); the bin throws things away.
+- **Crafting is shaped:** lay the items out on the grid in the recipe's shape and the result shows in the output slot. Click it to take one, shift-click to craft as many as you can. Things up to 2 by 2 (planks, sticks, a workbench, lanterns, thatch, bricks, a vent) fit in your pocket grid; tools, weapons, shields, armour, a furnace, a glider, ladders and spring pads need a **workbench** (use it, or press C next to it) for its 3 by 3 grid. Shapes can be mirrored.
+- The **recipe book** on the left lists every recipe you know: green ones you can make now, red ones you're short of, dim ones that need a workbench. Hover for what it takes; click one to lay it out on the grid from your inventory (shift-click: as many as you can).
+- A **furnace** (8 stone in a ring) has an input, a fuel slot and an output. It smelts one item every 4 seconds while fuel burns, and keeps going when you walk away: iron ore into iron ingots, raw meat into roasts, logs into coal. Coal burns for 8 items, a log or planks for 1.5, a stick for half. Breaking a furnace gives back what's in it.
+- Closing the inventory puts the held stack and anything left on the grid back in your pack.
+
+**Armour.** Each material has a helmet (5), chestplate (8), leggings (7) and boots (4), in the classic shapes: **Hide** (1+3+2+1 = 7 points), **Iron** (2+6+5+2 = 15) and **Sunstone** (3+8+6+3 = 20). Put a piece in its slot, shift-click it, or hold it and right click. Every armour point takes 4% off the damage of a blow (a full Iron set 60%, full Sunstone 80%); what's left over carries over, so small hits add up. The armour bar under your hearts shows your points, and the armour shows on your character. Older saves: Hide and Iron Armour from before became a Hide Tunic and an Iron Chestplate, and the best one is put on.
+
+**Waystones (warp points).** Loomstone pillars with a floating crystal stand across the world: one by every village's and capital's hearth, six on the island (camp, Wren's ford, the shrine, the Steppes, the Hollow, Needle Rock) and lone ones on paved squares out in the wild lands, about one every 200 blocks. Walk up to one to **wake** it (the crystal lights up). Then open the **map** from anywhere and pick it in the Waystones list, or click it twice on the map, to travel there. Sleeping waystones you have seen show as hollow diamonds on the map. Using a waystone (F) opens the map too.
 
 **Compass and icons.** A compass strip at the top of the screen shows which way you face, with a white marker for camp and a gold marker for your tracked quest's next stop. In the hotbar, inventory and crafting list, blocks and block items are 3D pictures rendered from their real models (a lantern looks like a lantern, a workbench like a workbench), and tools and materials are pixel-art sprites.
 
@@ -200,7 +212,10 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 | Path | What it is |
 | --- | --- |
 | `main.tscn` | Entry scene; everything else is built from code for now |
-| `scripts/game.gd` | Sets up the scene; items, crafting, quests, dialogue, the Hollow and shrine puzzles, chests, gusts, vents, block interaction, mining and saving |
+| `scripts/game.gd` | Sets up the scene; items, inventory slots, crafting grids, furnaces, armour, quests, dialogue, the Hollow and shrine puzzles, chests, gusts, vents, block interaction, mining and saving |
+| `scripts/crafting.gd` | The shaped recipes, matching a grid to a recipe (mirrored too), smelting and fuel |
+| `scripts/invscreen.gd` | The inventory, workbench and furnace screen: slots, figure, recipe book, mouse clicks and drags, controller navigation |
+| `scripts/warps.gd` | Waystones: where they are, waking them, their crystals, map markers and fast travel |
 | `scripts/world.gd` | Voxel data, Hearthvale and Gale Steppes terrain, the Hollow, the shrine, the ford, the floating isle, the cave, the endless wild lands (biomes, ruins, villages, capitals, monster dens and Knotless camps, caves and ores, chunk streaming on worker threads), saved edits, chunk meshes, collision and raycasts |
 | `scripts/player.gd` | The hero: movement, climbing, gliding, updrafts, footsteps, animation and the camera |
 | `scripts/npc.gd` | Bryn, Wren and Sable |
@@ -224,6 +239,7 @@ In menus the D-pad or left stick moves between buttons and A presses. In the inv
 | `tests/visuals.gd` | Checks item models and icons, lantern light in a cave (and after saving and loading, and with many lanterns), and takes screenshots of the scenery and characters |
 | `tests/touch.gd` | Sends pretend finger touches: stick, look, every button, hotbar taps, inventory tap modes, phone graphics, and screenshots at a phone's shape |
 | `tests/pad.gd` | Sends pretend controller input: moving, looking, every button and trigger, the inventory, crafting, map, dialogue, pause and knocked-out screens, and the button names for Xbox, PlayStation and Switch pads |
+| `tests/crafting.gd` | Checks recipe shapes, stack sizes, every kind of inventory click and drag (with real mouse events too), the 2 by 2 and workbench grids, the recipe book, furnaces, armour slots and damage, the shield slot, waystones (island, towns, wild, waking, travel) and loading old saves |
 | `tests/map_shield.gd` | Checks the map filling in, opening and zooming, the shield recipe, blocking from the front only, perfect blocks, the guard breaking, the Map and Block buttons, and both surviving a save |
 | `tests/beauty.gd` | Screenshots of the camp, meadow, Steppes, river, sea, a sunset and a night at any graphics level (`-- ultra`, `-- high`, `-- phone`), for comparing the look |
 | `tests/lore.gd` | Plays The Seventh Thread both ways: Bryn's story, carvings and inscriptions, Sable's choice, the hymn plates (and a wrong step), the guardians, the Node, the Journal, Orsolya's pages, saving and loading |

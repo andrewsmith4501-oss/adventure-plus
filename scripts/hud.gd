@@ -2,18 +2,15 @@ extends CanvasLayer
 ## Everything drawn on top of the 3D view: hearts, stamina ring, hotbar,
 ## goals, toasts and the start, crafting and knocked-out screens.
 
-const INV_HELP := "Click to pick up a stack and click again to put it down. Right-click takes half, or puts down one. Shift-click moves a stack between your pack and the hotbar. Drop a stack on the bin to throw it away."
-const MAP_HELP := "Drag to look around, scroll to zoom. M or Esc closes the map."
-const MAP_HELP_TOUCH := "Drag to look around, pinch or use + and - to zoom."
-const INV_HELP_TOUCH := "Tap a stack to pick it up and tap again to put it down. The Tap button switches to taking half (or putting down one), or to quick-moving stacks between your pack and the hotbar. Drop a stack on the bin to throw it away."
+const MAP_HELP := "Drag to look around, scroll to zoom. Click a waystone twice (or pick it in the list) to travel. M or Esc closes the map."
+const MAP_HELP_TOUCH := "Drag to look around, pinch or use + and - to zoom. Tap a waystone twice to travel."
 
 signal play_pressed
 signal new_world_pressed
-signal craft_closed
 signal inv_closed
 signal inv_clicked(index: int, button: int, shift: bool)
 signal respawn_pressed
-signal craft_requested(index: int)
+signal warp_pressed(key: String)
 signal music_volume_changed(value: float)
 signal sound_volume_changed(value: float)
 signal graphics_toggled
@@ -23,6 +20,7 @@ signal choice_pressed(index: int)
 
 const Art = preload("res://scripts/art.gd")
 const MapData = preload("res://scripts/map.gd")
+const InvScreen = preload("res://scripts/invscreen.gd")
 const ACCENT := Color("f2b84b")
 const INK := Color("f4efe3")
 const INK_DIM := Color("c9c2b0")
@@ -47,6 +45,26 @@ class Hearts extends Control:
 			draw_circle(c + Vector2(-5, -3), 6.5, col)
 			draw_circle(c + Vector2(5, -3), 6.5, col)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-11.2, -1), c + Vector2(11.2, -1), c + Vector2(0, 12)]), col)
+
+
+## Armour points (0..20) as a row of little chestplates under the hearts,
+## two points each, like a block game. Hidden with no armour on.
+class ArmorBar extends Control:
+	var points := 0
+
+	func _draw() -> void:
+		if points <= 0:
+			return
+		for i in 10:
+			var v := points - i * 2
+			var x := 8.0 + i * 17.0
+			var col := Color("d8dce2") if v >= 2 else Color(1, 1, 1, 0.22)
+			var pts := PackedVector2Array([Vector2(x, 2), Vector2(x + 4, 2), Vector2(x + 6, 4), Vector2(x + 8, 2), Vector2(x + 12, 2), Vector2(x + 13, 7), Vector2(x + 11, 7), Vector2(x + 11, 15), Vector2(x + 1, 15), Vector2(x + 1, 7), Vector2(x - 1, 7)])
+			draw_colored_polygon(pts, col)
+			if v == 1:
+				# Half a piece: the left half lit.
+				draw_colored_polygon(PackedVector2Array([Vector2(x, 2), Vector2(x + 4, 2), Vector2(x + 6, 4), Vector2(x + 6, 15), Vector2(x + 1, 15), Vector2(x + 1, 7), Vector2(x - 1, 7)]), Color("d8dce2"))
+			draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0, 0, 0, 0.5), 1.0)
 
 
 class Ring extends Control:
@@ -172,6 +190,11 @@ class Compass extends Control:
 var root: Control
 var compass: Compass
 var hearts: Hearts
+var armor_bar: ArmorBar
+var inv_screen: InvScreen
+var warp_box: VBoxContainer
+var warp_hint: Label
+var _warp_buttons: Array = []
 var ring: Ring
 var state_label: Label
 var item_label: Label
@@ -179,11 +202,6 @@ var hotbar: HBoxContainer
 var toasts: VBoxContainer
 var goals_box: VBoxContainer
 var hurt_rect: ColorRect
-var recipes_box: VBoxContainer
-var pack_grid: GridContainer
-var inv_hotbar: HBoxContainer
-var bin_slot: Panel
-var cursor_icon: Control
 var start_title: Label
 var play_button: Button
 var new_world_button: Button
@@ -192,25 +210,18 @@ var graphics_button: Button
 var keys_grid: GridContainer
 var touch_grid: GridContainer
 var dialog_hint: Label
-var inv_help: Label
-var tap_button: Button
 var map_view: MapData.View
 var map_info: Label
 var map_hint: Label
 ## Phone inventory: what a tap does (0 move a stack, 1 take half or put one,
 ## 2 quick move between pack and hotbar).
-var tap_mode := 0
 var touch_mode := false
 ## True while a game controller is in use: prompts name its buttons.
 var pad_mode := false
 var pad  # pad.gd, for the names of the controller's buttons
 var pad_grid: GridContainer
 ## The inventory slot picked with the controller (-1 is the bin).
-var pad_slot := 0
 var respawn_button: Button
-var craft_close: Button
-var _craft_buttons: Array = []
-var _inv_panels := {}
 var _prompt_raw := ""
 var _has_save := false
 var screens := {}
@@ -263,8 +274,13 @@ func _ready() -> void:
 
 	hearts = Hearts.new()
 	hearts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(hearts, 0, 0, 0, 0, 16, 14, 260, 46)
+	_place(hearts, 0, 0, 0, 0, 16, 14, 330, 46)
 	root.add_child(hearts)
+
+	armor_bar = ArmorBar.new()
+	armor_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(armor_bar, 0, 0, 0, 0, 16, 44, 200, 62)
+	root.add_child(armor_bar)
 
 	compass = Compass.new()
 	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -280,7 +296,7 @@ func _ready() -> void:
 	var goals_panel := PanelContainer.new()
 	goals_panel.add_theme_stylebox_override("panel", _style(PANEL, 8, 10, 14, EDGE, 1))
 	goals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(goals_panel, 0, 0, 0, 0, 16, 56, 290, 56)
+	_place(goals_panel, 0, 0, 0, 0, 16, 66, 290, 66)
 	root.add_child(goals_panel)
 	goals_box = VBoxContainer.new()
 	goals_panel.add_child(goals_box)
@@ -348,7 +364,6 @@ func _ready() -> void:
 	root.add_child(toasts)
 
 	_build_start_screen()
-	_build_craft_screen()
 	_build_inventory_screen()
 	_build_dead_screen()
 	_build_map_screen()
@@ -589,18 +604,14 @@ func _apply_mode() -> void:
 	keys_grid.visible = not touch_mode and not p
 	touch_grid.visible = touch_mode and not p
 	pad_grid.visible = p
-	tap_button.visible = touch_mode and not p
 	if p:
 		dialog_hint.text = "%s to continue" % prompt_key("jump")
-		map_hint.text = "Sticks look around, %s and %s zoom, %s finds you. %s goes back." % [pad.label("lt"), pad.label("rt"), pad.label(JOY_BUTTON_Y), pad.label(JOY_BUTTON_B)]
-		inv_help.text = "Move with the %s or left stick. %s picks up or puts down a stack, %s takes half or puts down one, %s moves a stack between your pack and the hotbar. The bin is below the hotbar. %s goes back." % [pad.label("dpad"), pad.label(JOY_BUTTON_A), pad.label(JOY_BUTTON_X), pad.label(JOY_BUTTON_Y), pad.label(JOY_BUTTON_B)]
+		map_hint.text = "Sticks look around, %s and %s zoom, %s finds you. %s picks a waystone, %s travels. %s goes back." % [pad.label("lt"), pad.label("rt"), pad.label(JOY_BUTTON_Y), pad.label("dpad"), pad.label(JOY_BUTTON_A), pad.label(JOY_BUTTON_B)]
 	else:
 		dialog_hint.text = "Tap to continue" if touch_mode else "F or click to continue"
 		map_hint.text = MAP_HELP_TOUCH if touch_mode else MAP_HELP
-		inv_help.text = INV_HELP_TOUCH if touch_mode else INV_HELP
+	inv_screen.set_modes(touch_mode, p)
 	set_prompt(_prompt_raw)
-	if screens.has("inv") and screens["inv"].visible:
-		refresh_pad_slot()
 
 
 ## What to press for an action with the input in use (keys, touch or pad),
@@ -610,14 +621,14 @@ func prompt_key(action: String) -> String:
 		var b = {"use": JOY_BUTTON_X, "jump": JOY_BUTTON_A, "craft": JOY_BUTTON_DPAD_LEFT,
 			"inv": JOY_BUTTON_DPAD_RIGHT, "map": JOY_BUTTON_BACK, "quest": JOY_BUTTON_DPAD_UP,
 			"pause": JOY_BUTTON_START, "block": "lt", "view": JOY_BUTTON_DPAD_DOWN,
-			"climb": JOY_BUTTON_Y, "sprint": JOY_BUTTON_B}.get(action, action)
+			"climb": JOY_BUTTON_Y, "sprint": JOY_BUTTON_B, "place": "lt"}.get(action, action)
 		return pad.label(b)
 	if touch_mode:
 		return {"use": "Use", "jump": "Jump", "craft": "Craft", "inv": "Bag", "map": "Map",
 			"quest": "Quest", "pause": "II", "block": "Block", "view": "View",
-			"climb": "Climb", "sprint": "Sprint"}.get(action, action)
+			"climb": "Climb", "sprint": "Sprint", "place": "Place"}.get(action, action)
 	return {"use": "F", "jump": "Space", "craft": "C", "inv": "E", "map": "M", "quest": "Q",
-		"pause": "Esc", "block": "X", "view": "V", "climb": "R", "sprint": "Shift"}.get(action, action)
+		"pause": "Esc", "block": "X", "view": "V", "climb": "R", "sprint": "Shift", "place": "right click"}.get(action, action)
 
 
 func _fill_pad_grid() -> void:
@@ -651,23 +662,13 @@ func focus_screen(key_: String) -> void:
 			play_button.grab_focus()
 		"dead":
 			respawn_button.grab_focus()
-		"craft":
-			var first: Button = craft_close
-			for b in _craft_buttons:
-				if not b.disabled:
-					first = b
-					break
-			first.grab_focus()
 		"inv":
 			get_viewport().gui_release_focus()
-			refresh_pad_slot()
 		"map":
-			get_viewport().gui_release_focus()
-
-
-func _cycle_tap_mode() -> void:
-	tap_mode = (tap_mode + 1) % 3
-	tap_button.text = ["Tap: move a stack", "Tap: take half / put one", "Tap: quick move"][tap_mode]
+			if not _warp_buttons.is_empty():
+				_warp_buttons[0].grab_focus()
+			else:
+				get_viewport().gui_release_focus()
 
 
 func _slider(value: float) -> HSlider:
@@ -682,74 +683,19 @@ func _slider(value: float) -> HSlider:
 	return s
 
 
-func _build_craft_screen() -> void:
-	var box := _make_screen("craft", "Crafting", "Recipes use what is in your inventory. Some need a workbench nearby.")
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(500, 430)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	box.add_child(scroll)
-	recipes_box = VBoxContainer.new()
-	recipes_box.add_theme_constant_override("separation", 8)
-	recipes_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(recipes_box)
-	var close := _button("Back to the world")
-	close.pressed.connect(func() -> void: craft_closed.emit())
-	box.add_child(close)
-	craft_close = close
-
-
 func _build_inventory_screen() -> void:
-	var box := _make_screen("inv", "Inventory", "")
-	inv_help = _label(INV_HELP, 16, INK_DIM, true)
-	box.add_child(inv_help)
-	box.add_child(_label("PACK", 12, ACCENT))
-	pack_grid = GridContainer.new()
-	pack_grid.columns = 9
-	pack_grid.add_theme_constant_override("h_separation", 6)
-	pack_grid.add_theme_constant_override("v_separation", 6)
-	box.add_child(pack_grid)
-	box.add_child(_label("HOTBAR", 12, ACCENT))
-	inv_hotbar = HBoxContainer.new()
-	inv_hotbar.add_theme_constant_override("separation", 6)
-	box.add_child(inv_hotbar)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	bin_slot = Panel.new()
-	bin_slot.custom_minimum_size = Vector2(52, 52)
-	bin_slot.add_theme_stylebox_override("panel", _style(Color(0.35, 0.12, 0.1, 0.85), 8, 0, 0, DANGER, 2))
-	bin_slot.tooltip_text = "Bin: drop a stack here to throw it away"
-	var bl := _label("BIN", 12, INK)
-	bl.position = Vector2(13, 17)
-	bin_slot.add_child(bl)
-	bin_slot.gui_input.connect(func(ev: InputEvent) -> void: _slot_input(ev, -1))
-	row.add_child(bin_slot)
-	var close := _button("Back to the world")
-	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	close.pressed.connect(func() -> void: inv_closed.emit())
-	row.add_child(close)
-	tap_button = _button("Tap: move a stack")
-	tap_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tap_button.pressed.connect(_cycle_tap_mode)
-	tap_button.visible = false
-	row.add_child(tap_button)
-	box.add_child(row)
-	cursor_icon = Control.new()
-	cursor_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cursor_icon.visible = false
-	cursor_icon.z_index = 10
-	root.add_child(cursor_icon)
+	inv_screen = InvScreen.new()
+	root.add_child(inv_screen)
+	inv_screen.setup(self)
+	inv_screen.closed.connect(func() -> void: inv_closed.emit())
+	inv_screen.slot_pressed.connect(func(i: int, b: int, sh: bool) -> void: inv_clicked.emit(i, b, sh))
+	screens["inv"] = inv_screen
+	inv_screen.visible = false
 
 
-func _slot_input(ev: InputEvent, index: int) -> void:
-	if ev is InputEventMouseButton and ev.pressed:
-		var mb := ev as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and touch_mode and mb.device == InputEvent.DEVICE_ID_EMULATION:
-			inv_clicked.emit(index, MOUSE_BUTTON_RIGHT if tap_mode == 1 else MOUSE_BUTTON_LEFT, tap_mode == 2)
-			get_viewport().set_input_as_handled()
-		elif mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
-			inv_clicked.emit(index, mb.button_index, mb.shift_pressed)
-			get_viewport().set_input_as_handled()
+## An item's picture, for the inventory screen.
+func make_icon(id: String, item: Dictionary) -> Control:
+	return ItemIcon.new(id, item)
 
 
 ## One inventory square: a coloured swatch for the item and its count.
@@ -784,43 +730,6 @@ func _add_stack(p: Control, s, items: Dictionary) -> void:
 		p.add_child(cl)
 
 
-## slots: all 36 (hotbar first), cursor: the stack held by the mouse or null.
-func render_inventory(slots: Array, cursor, items: Dictionary) -> void:
-	for c in pack_grid.get_children():
-		c.queue_free()
-	for c in inv_hotbar.get_children():
-		c.queue_free()
-	for i in slots.size():
-		var p := _slot_panel(slots[i], items, EDGE, str(i + 1) if i < 9 else "")
-		_inv_panels[i] = p
-		var idx := i
-		p.gui_input.connect(func(ev: InputEvent) -> void: _slot_input(ev, idx))
-		if i < 9:
-			inv_hotbar.add_child(p)
-		else:
-			pack_grid.add_child(p)
-	for c in cursor_icon.get_children():
-		c.queue_free()
-	cursor_icon.visible = cursor != null
-	if cursor != null:
-		_add_stack(cursor_icon, cursor, items)
-	_inv_panels[-1] = bin_slot
-	refresh_pad_slot()
-
-
-## Outlines the slot the controller has picked (only while one is in use).
-func refresh_pad_slot() -> void:
-	for i in _inv_panels:
-		var p: Panel = _inv_panels[i]
-		if not is_instance_valid(p) or p.is_queued_for_deletion():
-			continue
-		var on: bool = pad_mode and i == pad_slot
-		if i == -1:
-			p.add_theme_stylebox_override("panel", _style(Color(0.35, 0.12, 0.1, 0.85), 8, 0, 0, Color.WHITE if on else DANGER, 3 if on else 2))
-		else:
-			p.add_theme_stylebox_override("panel", _style(PANEL, 8, 0, 0, Color.WHITE if on else EDGE, 3 if on else 2))
-
-
 ## The map: nearly the whole screen, with zoom buttons and a way back.
 func _build_map_screen() -> void:
 	var dim := ColorRect.new()
@@ -843,10 +752,31 @@ func _build_map_screen() -> void:
 	map_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(map_info)
+	var mid := HBoxContainer.new()
+	mid.add_theme_constant_override("separation", 10)
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(mid)
 	map_view = MapData.View.new()
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(map_view)
+	mid.add_child(map_view)
+	# Waystones you have woken: pick one to travel there.
+	var side_box := VBoxContainer.new()
+	side_box.custom_minimum_size = Vector2(230, 0)
+	side_box.add_theme_constant_override("separation", 6)
+	mid.add_child(side_box)
+	side_box.add_child(_label("Waystones", 18, ACCENT))
+	warp_hint = _label("", 13, INK_DIM, true)
+	side_box.add_child(warp_hint)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	side_box.add_child(scroll)
+	warp_box = VBoxContainer.new()
+	warp_box.add_theme_constant_override("separation", 6)
+	warp_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(warp_box)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	box.add_child(row)
@@ -870,6 +800,41 @@ func _build_map_screen() -> void:
 	row.add_child(close)
 	screens["map"] = dim
 	dim.visible = false
+
+
+## The waystones list on the map: [{"key", "name", "dist"}], nearest first.
+func render_warps(list: Array, can_travel: bool) -> void:
+	for b in _warp_buttons:
+		b.queue_free()
+	_warp_buttons.clear()
+	if list.is_empty():
+		warp_hint.text = "Waystones stand in towns and across the land. Walk up to one to wake it, then travel to it from here."
+	elif not can_travel:
+		warp_hint.text = "You can't travel right now."
+	else:
+		warp_hint.text = "Pick a waystone to travel there."
+	for w in list:
+		var b := _button("%s\n%s" % [w["name"], _dist_text(float(w["dist"]))])
+		b.add_theme_font_size_override("font_size", 14)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled = not can_travel or float(w["dist"]) < 6.0
+		var key: String = w["key"]
+		b.pressed.connect(func() -> void: warp_pressed.emit(key))
+		b.focus_entered.connect(func() -> void:
+			map_view.center = w["pos"]
+			map_view.follow = false
+			map_view.queue_redraw())
+		warp_box.add_child(b)
+		_warp_buttons.append(b)
+
+
+static func _dist_text(d: float) -> String:
+	if d < 6.0:
+		return "You are here"
+	if d < 1000.0:
+		return "%d blocks away" % roundi(d)
+	return "%.1f km away" % (d / 1000.0)
 
 
 func _build_dead_screen() -> void:
@@ -915,6 +880,11 @@ func confirm_new_world() -> void:
 	new_world_button.text = "Erase my world?"
 	save_label.text = "Click Erase my world? again to delete your saved world and start over. This can't be undone."
 	save_label.visible = true
+
+
+func set_armor(points: int) -> void:
+	armor_bar.points = points
+	armor_bar.queue_redraw()
 
 
 func set_hearts(hp: int, max_hp := 10) -> void:
@@ -1137,56 +1107,7 @@ func render_hotbar(slots: Array, sel: int, items: Dictionary) -> void:
 		hotbar.add_child(p)
 
 
-## rows: [{"name", "need" (BBCode), "ok", "color"}]
-func render_recipes(rows: Array) -> void:
-	# Keep the controller on the same recipe after crafting.
-	var focus_i := -1
-	var f := get_viewport().gui_get_focus_owner()
-	for i in _craft_buttons.size():
-		if _craft_buttons[i] == f:
-			focus_i = i
-	_craft_buttons.clear()
-	for c in recipes_box.get_children():
-		c.queue_free()
-	for i in rows.size():
-		var row: Dictionary = rows[i]
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 12)
-		var sw := ItemIcon.new(row["id"], row["item"])
-		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		hb.add_child(sw)
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_child(_label(row["name"], 16))
-		var need := RichTextLabel.new()
-		need.bbcode_enabled = true
-		need.fit_content = true
-		need.scroll_active = false
-		need.custom_minimum_size = Vector2(300, 0)
-		need.text = row["need"]
-		need.add_theme_color_override("default_color", INK_DIM)
-		need.add_theme_font_size_override("normal_font_size", 13)
-		info.add_child(need)
-		hb.add_child(info)
-		var b := _button("Craft")
-		b.disabled = not row["ok"]
-		var idx := i
-		b.pressed.connect(func() -> void: craft_requested.emit(idx))
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		hb.add_child(b)
-		recipes_box.add_child(hb)
-		_craft_buttons.append(b)
-	if focus_i >= 0 and focus_i < _craft_buttons.size():
-		_craft_buttons[focus_i].grab_focus()
-
-
 func _process(delta: float) -> void:
-	if cursor_icon.visible:
-		var at: Panel = _inv_panels.get(pad_slot) if pad_mode else null
-		if at != null and is_instance_valid(at):
-			cursor_icon.global_position = at.global_position + Vector2(16, -20)
-		else:
-			cursor_icon.position = get_viewport().get_mouse_position() - Vector2(26, 26)
 	if _name_timer > 0.0:
 		_name_timer -= delta
 		if _name_timer <= 0.0:

@@ -60,6 +60,7 @@ var held: Node3D
 var shield: Node3D
 var blocking := false
 var _shield_mi: MeshInstance3D
+var _armor_parts: Array = []
 var _shield_flash := 0.0
 var glider: Node3D
 var _wing_mats: Array = []
@@ -308,6 +309,39 @@ func set_shield(mesh: Mesh) -> void:
 	shield.add_child(mi)
 	_shield_mi = mi
 	_place_shield(1.0)
+
+
+## Shows the armour you wear: colours for head, chest, legs, feet (or null).
+func set_armor(colors: Array) -> void:
+	for n in _armor_parts:
+		if is_instance_valid(n):
+			n.queue_free()
+	_armor_parts.clear()
+	if _torso == null:
+		return
+	var hy := HEAD_Y
+	var ty := TORSO_Y
+	if colors.size() > 0 and colors[0] != null:
+		var c: Color = colors[0]
+		# A cap over the hair with a brim and cheek guards.
+		_armor_parts.append(_box(Vector3(0.4, 0.14, 0.38), c, Vector3(0, 1.82 - hy, 0), _head))
+		_armor_parts.append(_box(Vector3(0.42, 0.04, 0.4), c.darkened(0.2), Vector3(0, 1.74 - hy, 0.0), _head))
+		_armor_parts.append(_box(Vector3(0.4, 0.26, 0.06), c, Vector3(0, 1.66 - hy, -0.17), _head))
+		for sx in [-0.19, 0.19]:
+			_armor_parts.append(_box(Vector3(0.05, 0.22, 0.3), c.darkened(0.1), Vector3(sx, 1.66 - hy, -0.01), _head))
+	if colors.size() > 1 and colors[1] != null:
+		var c: Color = colors[1]
+		_armor_parts.append(_box(Vector3(0.5, 0.5, 0.31), c, Vector3(0, 1.13 - ty, 0), _torso))
+		_armor_parts.append(_box(Vector3(0.3, 0.2, 0.02), c.lightened(0.25), Vector3(0, 1.2 - ty, 0.16), _torso))
+		for sh in [_sh_l, _sh_r]:
+			_armor_parts.append(_box(Vector3(0.17, 0.12, 0.19), c.darkened(0.1), Vector3(0, -0.02, 0), sh))
+	for hip in [_hip_l, _hip_r]:
+		if colors.size() > 2 and colors[2] != null:
+			_armor_parts.append(_box(Vector3(0.2, 0.36, 0.22), colors[2], Vector3(0, -0.22, 0), hip))
+		if colors.size() > 3 and colors[3] != null:
+			var c: Color = colors[3]
+			_armor_parts.append(_box(Vector3(0.22, 0.22, 0.24), c, Vector3(0, -0.62, 0.01), hip))
+			_armor_parts.append(_box(Vector3(0.22, 0.1, 0.28), c.darkened(0.2), Vector3(0, -0.74, 0.03), hip))
 
 
 ## A blocked hit makes the shield jolt (more for a perfect block).

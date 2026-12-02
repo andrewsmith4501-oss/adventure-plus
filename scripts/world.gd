@@ -591,6 +591,7 @@ func generate() -> void:
 	_build_isle()
 	_build_cave()
 	_place_caches()
+	_place_waystones()
 	spots["camp_h"] = camp_h
 	tablets[Vector3i(CAMP_X + 1, camp_h + 1, CAMP_Z + 6)] = "riddles"
 	_set_raw(CAMP_X + 1, camp_h + 1, CAMP_Z + 6, TABLET)
@@ -1878,6 +1879,7 @@ func _gen_chunk(k: Vector2i, want_mesh: bool) -> Dictionary:
 	_stamp_sites(vol, ox, oz, chests_in)
 	_stamp_ruins(vol, ox, oz, chests_in)
 	_stamp_sky_isles(vol, ox, oz, chests_in)
+	_stamp_waystones(vol, ox, oz)
 	# The chunk's own blocks and column tops, out of the padded volume.
 	var c := PackedByteArray()
 	var top := PackedInt32Array()
@@ -2476,6 +2478,10 @@ func _stamp_hearth(vol: PackedByteArray, ox: int, oz: int, s: Dictionary, h: int
 	for c in [Vector2i(-5, -5), Vector2i(5, 5), Vector2i(-5, 5), Vector2i(5, -5)]:
 		_vset(vol, ox, oz, cx + c.x, h + 1, cz + c.y, LOG)
 		_vset(vol, ox, oz, cx + c.x, h + 2, cz + c.y, LANTERN)
+	# The town's waystone, and room to arrive beside it.
+	_vset(vol, ox, oz, cx + TOWN_WARP.x, h + 1, cz + TOWN_WARP.y, LOOMSTONE)
+	_vset(vol, ox, oz, cx + TOWN_WARP.x, h + 1, cz + TOWN_WARP.y + 1, AIR)
+	_vset(vol, ox, oz, cx + TOWN_WARP.x, h + 2, cz + TOWN_WARP.y + 1, AIR)
 
 
 ## A paved path from (ax, az) to (bx, bz).
@@ -3106,3 +3112,111 @@ func _exit_tree() -> void:
 	for k in _pending:
 		WorkerThreadPool.wait_for_task_completion(_pending[k])
 	_pending.clear()
+
+
+# ---------------------------------------------------------------- waystones
+
+## Waystones: Loomstone pillars the Weavers left across Tessaren. Touch one
+## to wake it, then travel to any woken waystone from the map (warps.gd).
+## Every village and capital has one by its hearth, a few stand on the
+## island, and more stand on their own out in the wild lands, one in some
+## WARP_CELL-block squares. Each is a pillar block; you arrive just south
+## of it.
+const TOWN_WARP := Vector2i(-3, 3)
+const WARP_CELL := 200
+## [name, x, z] on the handmade island.
+const ISLE_WARPS := [
+	["Camp", CAMP_X - 5, CAMP_Z - 4],
+	["Wren's Ford", 47, FORD_Z + 3],
+	["Hearthroot Shrine", SHRINE_X0 - 5, SHRINE_Z0 + 2],
+	["Steppes Rise", STEPPE_X + 8, 50],
+	["Windworn Hollow", HOLLOW_X0 - 6, HOLLOW_Z0 + 3],
+	["Needle Rock", NEEDLE_X - 14, NEEDLE_Z + 11],
+]
+## Waystones on the island: [{"key", "name", "x", "y", "z"}] where y is
+## the pillar block's height (filled in by generate()).
+var isle_warps: Array = []
+
+
+func _place_waystones() -> void:
+	isle_warps.clear()
+	for w in ISLE_WARPS:
+		var x: int = w[1]
+		var z: int = w[2]
+		var y := H - 2
+		while y > 0 and get_b(x, y, z) in [AIR, LEAVES, LOG]:
+			y -= 1
+		# Clear any tree off the spot and the square you arrive on.
+		for dz in range(-1, 3):
+			for dx in range(-1, 2):
+				for yy in range(y + 1, y + 8):
+					if get_b(x + dx, yy, z + dz) in [LEAVES, LOG]:
+						_set_raw(x + dx, yy, z + dz, AIR)
+		_set_raw(x, y + 1, z, LOOMSTONE)
+		isle_warps.append({"key": "isle_" + str(w[0]).to_snake_case().replace("'", ""), "name": str(w[0]) + " Waystone", "x": x, "y": y + 1, "z": z})
+
+
+## The lone waystone in wild grid cell (gx, gz), or {} if there is none.
+func warp_site(gx: int, gz: int) -> Dictionary:
+	var ck := "warp:%d:%d" % [gx, gz]
+	_site_mutex.lock()
+	var got = _site_cache.get(ck)
+	_site_mutex.unlock()
+	if got != null:
+		return got
+	var s := _make_warp_site(gx, gz)
+	_site_mutex.lock()
+	_site_cache[ck] = s
+	_site_mutex.unlock()
+	return s
+
+
+func _make_warp_site(gx: int, gz: int) -> Dictionary:
+	if _hash3(gx, 950, gz) > 0.75:
+		return {}
+	var pad := 14
+	var x := gx * WARP_CELL + pad + floori(_hash3(gx, 951, gz) * float(WARP_CELL - 2 * pad))
+	var z := gz * WARP_CELL + pad + floori(_hash3(gx, 952, gz) * float(WARP_CELL - 2 * pad))
+	if _island_dist(x, z) < 50.0:
+		return {}
+	var col := _column(x, z)
+	var h := col.x
+	if col.y == B_SEA or h <= WATER + 2 or h > H - 16:
+		return {}
+	if near_town(x, z, 60.0) or _near_kind("den", x, z, 28.0) or _near_kind("camp", x, z, 32.0):
+		return {}
+	return {"key": "wild_%d_%d" % [gx, gz], "x": x, "z": z, "h": h, "biome": BIOMES[col.y]}
+
+
+## Lone waystones whose centre is within r of p.
+func warp_sites_near(p: Vector3, r: float) -> Array:
+	var out: Array = []
+	for gz in range(floori((p.z - r) / WARP_CELL), floori((p.z + r) / WARP_CELL) + 1):
+		for gx in range(floori((p.x - r) / WARP_CELL), floori((p.x + r) / WARP_CELL) + 1):
+			var s := warp_site(gx, gz)
+			if not s.is_empty() and Vector2(s["x"] - p.x, s["z"] - p.z).length() < r:
+				out.append(s)
+	return out
+
+
+## A lone waystone: a pillar on a small paved square, cleared of trees.
+func _stamp_waystones(vol: PackedByteArray, ox: int, oz: int) -> void:
+	var reach := 3
+	for gz in range(floori((oz - reach) / float(WARP_CELL)), floori((oz + CH + reach) / float(WARP_CELL)) + 1):
+		for gx in range(floori((ox - reach) / float(WARP_CELL)), floori((ox + CH + reach) / float(WARP_CELL)) + 1):
+			var s := warp_site(gx, gz)
+			if s.is_empty():
+				continue
+			var x: int = s["x"]
+			var z: int = s["z"]
+			var h: int = s["h"]
+			if x + reach < ox - 1 or x - reach > ox + CH or z + reach < oz - 1 or z - reach > oz + CH:
+				continue
+			var pave := STONE if s["biome"] in ["peaks", "taiga"] else BRICKS
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					_vset(vol, ox, oz, x + dx, h - 1, z + dz, STONE)
+					_vset(vol, ox, oz, x + dx, h, z + dz, pave)
+					for y in range(h + 1, h + 9):
+						_vset(vol, ox, oz, x + dx, y, z + dz, AIR)
+			_vset(vol, ox, oz, x, h + 1, z, LOOMSTONE)
