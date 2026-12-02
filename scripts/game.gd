@@ -17,6 +17,8 @@ const MapData = preload("res://scripts/map.gd")
 const Atmosphere = preload("res://scripts/atmos.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Lore = preload("res://scripts/lore.gd")
+const Realm = preload("res://scripts/realm.gd")
+const Creature = preload("res://scripts/creature.gd")
 
 var items := {
 	"dirt": {"name": "Dirt", "color": Color("865e3b"), "block": World.DIRT},
@@ -55,6 +57,23 @@ var items := {
 	# From the lore quest, The Seventh Thread: one or the other.
 	"shears": {"name": "Unweaver's Shears", "color": Color("b9a8c9"), "damage": 7},
 	"needle": {"name": "Mender's Needle", "color": Color("f2d48b"), "damage": 5},
+	# Axes chop wood fast (and fell a whole tree from its bottom log) and hit
+	# hard, but swing slower than a sword.
+	"waxe": {"name": "Wooden Axe", "color": Color("d6b27a"), "axe": 1, "damage": 2, "cd": 0.65},
+	"saxe": {"name": "Stone Axe", "color": Color("a9adb6"), "axe": 2, "damage": 3, "cd": 0.65},
+	"iaxe": {"name": "Iron Axe", "color": Color("d8dce2"), "axe": 3, "damage": 5, "cd": 0.65},
+	# From animals and monsters. Food heals when you use it (right click).
+	"meat": {"name": "Raw Meat", "color": Color("d0645a"), "food": 1},
+	"roast": {"name": "Roast", "color": Color("a8602e"), "food": 4},
+	"hide": {"name": "Hide", "color": Color("9a6a42")},
+	"wool": {"name": "Wool", "color": Color("f1ede2")},
+	"feather": {"name": "Feather", "color": Color("f6f2ea")},
+	"thread": {"name": "Frayed Thread", "color": Color("b48ad8")},
+	# Townsfolk pay in marks, and merchants take them.
+	"marks": {"name": "Silver Marks", "color": Color("d8dce2")},
+	# Armour works from anywhere in your inventory: sometimes a blow glances off.
+	"hidearmor": {"name": "Hide Armour", "color": Color("9a6a42"), "armor": 1},
+	"ironarmor": {"name": "Iron Armour", "color": Color("c4cad2"), "armor": 2},
 }
 var drops := {
 	World.GRASS: "dirt", World.DRYGRASS: "dirt", World.DIRT: "dirt", World.STONE: "stone",
@@ -110,7 +129,21 @@ var recipes := [
 	{"out": "wshield", "n": 1, "need": {"planks": 5, "stick": 1}, "station": "workbench"},
 	{"out": "ishield", "n": 1, "need": {"iron": 3, "planks": 2}, "station": "workbench"},
 	{"out": "sunsword", "n": 1, "need": {"sunstone": 2, "iron": 2, "stick": 1}, "station": "workbench"},
+	# Axes, cooking and armour.
+	{"out": "waxe", "n": 1, "need": {"planks": 3, "stick": 2}},
+	{"out": "saxe", "n": 1, "need": {"stone": 3, "stick": 2}},
+	{"out": "iaxe", "n": 1, "need": {"iron": 3, "stick": 2}, "station": "workbench"},
+	{"out": "roast", "n": 2, "need": {"meat": 2, "coal": 1}, "station": "furnace"},
+	{"out": "roast", "n": 1, "need": {"meat": 1, "log": 1}, "station": "furnace"},
+	{"out": "hidearmor", "n": 1, "need": {"hide": 6}, "station": "workbench"},
+	{"out": "ironarmor", "n": 1, "need": {"iron": 5, "hide": 2, "wool": 2}, "station": "workbench"},
 ]
+## Blocks an axe chops much faster: seconds with a Wooden, Stone, Iron Axe.
+var axe_time := {
+	World.LOG: [0.45, 0.3, 0.18], World.PLANKS: [0.35, 0.25, 0.15], World.WORKBENCH: [0.4, 0.28, 0.16],
+	World.LADDER: [0.2, 0.15, 0.1], World.LEAVES: [0.1, 0.08, 0.05], World.PINE: [0.1, 0.08, 0.05],
+	World.CACTUS: [0.2, 0.15, 0.1], World.THATCH: [0.15, 0.1, 0.08], World.SPRING: [0.3, 0.2, 0.15],
+}
 ## Blocks that crafting stations are made of.
 const STATIONS := {"workbench": World.WORKBENCH, "furnace": World.FURNACE}
 
@@ -157,6 +190,16 @@ var side := [
 	{"id": "sunstone", "text": "Mine Sunstone deep under a mountain", "needs": "ipick"},
 	{"id": "block", "text": "Block a Thornling with a shield", "needs": "shield"},
 	{"id": "parry", "text": "Perfect block: raise your shield just as it strikes", "needs": "block"},
+	{"id": "axe", "text": "Make an axe (C): 3 planks or stone, 2 sticks"},
+	{"id": "fell", "text": "Fell a whole tree: chop its bottom log with an axe", "needs": "axe"},
+	{"id": "village", "text": "Find a village in the wild lands"},
+	{"id": "job_take", "text": "Take a job from a town elder (or the board by the hearth)", "needs": "village"},
+	{"id": "job", "text": "Finish a job and get paid in Silver Marks", "needs": "job_take"},
+	{"id": "trade", "text": "Trade with a merchant", "needs": "village"},
+	{"id": "monster", "text": "Defeat a monster of the wild lands"},
+	{"id": "eat", "text": "Cook meat at a furnace and eat it (right click)", "needs": "hunt"},
+	{"id": "den", "text": "Clear a monster den", "needs": "monster"},
+	{"id": "camp", "text": "Drive the Knotless out of a camp", "needs": "monster"},
 ]
 var done := {}
 
@@ -207,6 +250,8 @@ var touch: TouchControls
 var pad: GamepadControls
 ## The world's lore: the Journal, Sable, the Sanctum and The Seventh Thread.
 var lore: Lore
+## Towns, townsfolk, animals and monsters (see realm.gd).
+var realm: Realm
 ## "high" or "phone": how far the world loads and how many effects are drawn.
 var graphics := "high"
 var audio: Audio
@@ -253,6 +298,7 @@ var _crates: Array = []
 var _bridge_t := 0.0
 var _wren_moved := false
 var _heavy_hint := false
+var _axe_hint := false
 
 ## Sky, sun and moon, time of day and graphics effects.
 var atmos: Atmosphere
@@ -366,6 +412,9 @@ func _ready() -> void:
 	lore.game = self
 	add_child(lore)
 	lore.setup(self)
+	realm = Realm.new()
+	add_child(realm)
+	realm.setup(self)
 
 	hud = Hud.new()
 	hud.audio = audio
@@ -621,6 +670,17 @@ func _add_shadow(who: Node3D, radius: float) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_shadows.append([who, mi, radius])
+
+
+func add_shadow(who: Node3D, radius: float) -> void:
+	_add_shadow(who, radius)
+
+
+func remove_shadow(who: Node3D) -> void:
+	for i in range(_shadows.size() - 1, -1, -1):
+		if _shadows[i][0] == who:
+			(_shadows[i][1] as Node).queue_free()
+			_shadows.remove_at(i)
 
 
 func _update_shadows() -> void:
@@ -912,6 +972,11 @@ func _craft(i: int) -> void:
 		toast("Press %s in mid-air to glide" % hud.prompt_key("jump"))
 	elif r["out"] == "iron" or r["out"] == "ipick":
 		complete(r["out"])
+	elif items[r["out"]].has("axe"):
+		complete("axe")
+		toast("Chop a tree's bottom log to fell the whole tree")
+	elif items[r["out"]].has("armor"):
+		toast("Armour works from your inventory: some blows glance off")
 	hud.render_recipes(_recipe_rows())
 
 
@@ -926,11 +991,14 @@ func _render_quest() -> void:
 	var q: Dictionary = quests[tracked]
 	var steps := []
 	for g in q["steps"]:
-		var text := lore.step_text(g["id"], str(g["text"]))
+		var text := realm.step_text(g["id"], lore.step_text(g["id"], str(g["text"])))
 		steps.append({"text": text.replace("(C)", "(%s)" % hud.prompt_key("craft")), "done": done.has(g["id"])})
 	var extra := []
 	for g in side:
 		if g.has("needs") and not done.has(g["needs"]):
+			continue
+		# Finished side goals drop off the list, so it stays short.
+		if done.has(g["id"]) or extra.size() >= 7:
 			continue
 		var text: String = g["text"]
 		if g["id"] == "caches":
@@ -985,7 +1053,7 @@ func complete(id: String) -> void:
 	if finished != "":
 		audio.play("quest", -2.0, 0.0)
 		hud.show_banner("Quest complete", finished)
-	elif id != "vent_recipe" and id != "wren_recipes":
+	elif not (id in ["vent_recipe", "wren_recipes", "hunt"]):
 		audio.play("goal", -4.0, 0.0)
 
 
@@ -1179,6 +1247,16 @@ func hurt_player(amount: int, from, attacker = null) -> void:
 		return
 	if from != null and _try_block(from, attacker):
 		return
+	var armor := best_armor()
+	if armor > 0 and from != null:
+		if _rng.randf() < (0.25 if armor == 1 else 0.4):
+			player.invuln = 0.5
+			fx.sparks(player.pos + Vector3(0, 1.0, 0))
+			audio.play("shield_block", -6.0)
+			toast("Your armour turned the blow")
+			return
+		if armor >= 2 and amount >= 2:
+			amount -= 1
 	player.hp -= amount
 	player.invuln = 0.7
 	player.regen_t = 0.0
@@ -1200,6 +1278,88 @@ func hurt_player(amount: int, from, attacker = null) -> void:
 		mouse_down = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		hud.show_screen("dead")
+
+
+# ---------------------------------------------------------------- food, armour, axes
+
+## The best armour in your inventory: 0 none, 1 hide, 2 iron.
+func best_armor() -> int:
+	var best := 0
+	for s in slots:
+		if s != null:
+			best = maxi(best, int(items[s["id"]].get("armor", 0)))
+	return best
+
+
+## Eats the food in your hand: Roast heals two hearts, raw meat half a heart.
+func _eat() -> void:
+	var id: String = slots[sel]["id"]
+	var it: Dictionary = items[id]
+	if player.hp >= player.max_hp:
+		toast("You're not hungry (your hearts are full)")
+		return
+	player.hp = mini(player.max_hp, player.hp + int(it["food"]))
+	remove_item(id, 1)
+	hud.set_hearts(player.hp, player.max_hp)
+	audio.play("pickup", -4.0, 0.0)
+	player.swing_t = 0.25
+	toast("Ate %s" % it["name"])
+	if id == "roast":
+		complete("eat")
+
+
+## Chopping the bottom log of a tree with an axe fells the whole trunk, and
+## the leaves around its crown fall with it.
+func _fell_tree(bp: Vector3i) -> void:
+	var below := world.get_b(bp.x, bp.y - 1, bp.z)
+	if below == World.LOG:
+		return
+	var y := bp.y + 1
+	while y < World.H and world.get_b(bp.x, y, bp.z) == World.LOG and y - bp.y < 16:
+		y += 1
+	var crown := world.get_b(bp.x, y, bp.z)
+	if y == bp.y + 1 or not (crown == World.LEAVES or crown == World.PINE or world.get_b(bp.x + 1, y - 1, bp.z) in [World.LEAVES, World.PINE] or world.get_b(bp.x - 1, y - 1, bp.z) in [World.LEAVES, World.PINE]):
+		return  # a post or a wall, not a tree
+	var logs := 0
+	for ly in range(bp.y + 1, y):
+		world.set_block(bp.x, ly, bp.z, World.AIR)
+		logs += 1
+	var leaves := 0
+	for dy in range(-4, 3):
+		for dz in range(-3, 4):
+			for dx in range(-3, 4):
+				var b := world.get_b(bp.x + dx, y + dy, bp.z + dz)
+				if b != World.LEAVES and b != World.PINE:
+					continue
+				if _log_near(Vector3i(bp.x + dx, y + dy, bp.z + dz), bp):
+					continue
+				world.set_block(bp.x + dx, y + dy, bp.z + dz, World.AIR)
+				leaves += 1
+	add_item("log", logs)
+	if leaves > 0:
+		add_item("leaves", maxi(1, leaves / 6))
+		if _rng.randf() < 0.6:
+			add_item("stick", 1 + _rng.randi() % 2)
+	var top := Vector3(bp) + Vector3(0.5, float(y - bp.y) * 0.5, 0.5)
+	fx.block_bits(top, block_color(World.LEAVES))
+	fx.block_bits(Vector3(bp) + Vector3(0.5, 1.5, 0.5), block_color(World.LOG))
+	_spawn_drop("log", top)
+	audio.play_at("break_wood", top, 0.0, 0.0)
+	toast("Timber! %d more logs" % logs)
+	complete("fell")
+
+
+## True if another tree's log is close to this leaf (so it stays put).
+func _log_near(p: Vector3i, trunk: Vector3i) -> bool:
+	for dy in range(-2, 2):
+		for dz in range(-2, 3):
+			for dx in range(-2, 3):
+				var q := p + Vector3i(dx, dy, dz)
+				if q.x == trunk.x and q.z == trunk.z:
+					continue
+				if world.get_b(q.x, q.y, q.z) == World.LOG:
+					return true
+	return false
 
 
 # ---------------------------------------------------------------- shield
@@ -1467,7 +1627,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# hand, holding it raises your shield.
 			if not mb.pressed:
 				block_held = false
-			elif sel_item().has("block"):
+			elif sel_item().has("block") or sel_item().has("food"):
 				_place_block()
 			else:
 				block_held = true
@@ -1483,7 +1643,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var code := k.physical_keycode
 		if running and choosing():
-			if code == KEY_1 or code == KEY_2 or code == KEY_3:
+			if code >= KEY_1 and code <= KEY_4:
 				var n: int = _dialog[_dialog_i]["options"].size()
 				if code - KEY_1 < n:
 					choice_pick(code - KEY_1)
@@ -1693,6 +1853,9 @@ func _settings_path() -> String:
 
 ## What F would do right now: {"text": prompt, "do": Callable} or {}.
 func _interaction() -> Dictionary:
+	var folk := realm.interaction(player.pos)
+	if not folk.is_empty():
+		return folk
 	for n in npcs:
 		var npc: Npc = n
 		if (npc.pos - player.pos).length() < 3.2:
@@ -1713,6 +1876,10 @@ func _interaction() -> Dictionary:
 			text = "F  Read the riddle tablet"
 		elif key.begins_with("ruin_"):
 			text = "F  Read the inscription"
+		elif key.begins_with("board_"):
+			text = "F  Read the job board"
+		elif key.begins_with("knotless_"):
+			text = "F  Read the note"
 		elif lore.is_lore_tablet(key):
 			text = "F  Read the carving"
 		return {"text": text, "do": func() -> void: _read_tablet(key)}
@@ -1730,6 +1897,9 @@ func _interaction() -> Dictionary:
 
 
 func _read_tablet(key: String) -> void:
+	if key.begins_with("board_"):
+		realm.read_board(key)
+		return
 	if lore.is_lore_tablet(key):
 		_say(lore.tablet_speaker(key), lore.tablet_lines(key))
 		lore.on_read(key)
@@ -1758,12 +1928,15 @@ func _process(delta: float) -> void:
 		_update_gusts(dt)
 		player.update(dt, jump_pressed)
 		for e in enemies:
+			if e is Creature:
+				continue  # the realm moves its own creatures
 			# Thornlings left far behind find their way to wherever you are.
 			if e.alive and not e.guardian and e.pos.distance_to(player.pos) > 110.0:
 				e.alive = false
 				e.visible = false
 				e.respawn_t = 3.0 + _rng.randf() * 8.0
 			e.update(dt, world, player, self)
+		realm.update(dt)
 		_update_shield(dt)
 		_update_interaction(dt)
 		_update_hollow()
@@ -1840,6 +2013,8 @@ func _quest_target():
 		return Vector3(a.x + 3, 0, a.y)
 	if title == "The Seventh Thread":
 		return lore.target()
+	if quests[tracked].get("job", false):
+		return realm.target()
 	if title == "The Hearthroot Shrine" and not done.has("shrine_chest"):
 		if not done.has("shrine_find"):
 			return Vector3(World.SHRINE_X0 - 5, World.SHRINE_FY, (World.SHRINE_Z0 + World.SHRINE_Z1) / 2.0)
@@ -1858,6 +2033,9 @@ func _compass_markers() -> Array:
 		var tv: Vector3 = t
 		if Vector2(tv.x - player.pos.x, tv.z - player.pos.z).length() > 4.0:
 			out.append({"bearing": _bearing(tv), "color": Color("f2b84b"), "label": "Quest"})
+	var town = realm.nearest_town(player.pos)
+	if town != null:
+		out.append({"bearing": _bearing(town), "color": Color("e6d3a8"), "label": "Town"})
 	return out
 
 
@@ -1897,6 +2075,7 @@ func map_markers() -> Array:
 		out.append({"pos": Vector2(World.NEEDLE_X, World.NEEDLE_Z), "color": Color("79f0ff"), "label": "Needle Rock"})
 	if map.explored(wren.pos.x, wren.pos.z):
 		out.append({"pos": Vector2(wren.pos.x, wren.pos.z), "color": Color("e6d3a8"), "label": "Wren"})
+	out.append_array(realm.map_markers())
 	var t = _quest_target()
 	if t != null:
 		var tv: Vector3 = t
@@ -2134,6 +2313,11 @@ const WILD_LOOT := {
 	"ruin": [["planks", 8], ["bricks", 6], ["lantern", 2], ["skyglass", 2], ["log", 6], ["stick", 6]],
 	"tower": [["skyglass", 3], ["lantern", 3], ["ladder", 4], ["spring", 1], ["bricks", 8]],
 	"skyisle": [["skyglass", 4], ["vent", 1], ["spring", 2], ["lantern", 3]],
+	# Towns, dens and Knotless camps (see realm.gd).
+	"village": [["roast", 2], ["planks", 8], ["lantern", 2], ["marks", 3], ["wool", 2]],
+	"keep": [["marks", 10], ["iron", 3], ["sunstone", 1], ["lantern", 4]],
+	"den": [["iron", 2], ["marks", 4], ["skyglass", 3], ["sunstone", 1], ["coal", 5]],
+	"camp": [["thread", 2], ["marks", 6], ["iron", 3], ["sunstone", 1]],
 }
 
 
@@ -2272,12 +2456,12 @@ func _update_vents(dt: float) -> void:
 		for k in world.vents:
 			var v: Vector3i = k
 			var top := world.vent_top(v)
-			var fx: Node3D = _vent_fx.get(v)
-			if fx == null or not is_equal_approx(fx.get_meta("top"), top):
-				if fx != null:
-					fx.queue_free()
-				fx = _make_vent_fx(v, top)
-				_vent_fx[v] = fx
+			var vfx: Node3D = _vent_fx.get(v)
+			if vfx == null or not is_equal_approx(vfx.get_meta("top"), top):
+				if vfx != null:
+					vfx.queue_free()
+				vfx = _make_vent_fx(v, top)
+				_vent_fx[v] = vfx
 	var near := 0.0
 	for k in world.vents:
 		var v: Vector3i = k
@@ -2376,6 +2560,9 @@ func _current_target() -> Dictionary:
 
 func _place_block() -> void:
 	var it := sel_item()
+	if it.has("food"):
+		_eat()
+		return
 	if it.is_empty() or not it.has("block"):
 		return
 	var tg := _current_target()
@@ -2432,12 +2619,18 @@ func _update_interaction(dt: float) -> void:
 			if enemy.hit(dmg, player.pos):
 				fx.defeat(epos)
 				audio.play_at("enemy_defeat", epos)
-				toast("Thornling defeated")
-				complete("enemy")
-				lore.on_enemy_defeated(enemy)
+				if enemy is Creature:
+					realm.on_defeated(enemy)
+					if not enemy.hostile:
+						complete("hunt")
+				else:
+					toast("Thornling defeated")
+					complete("enemy")
+					complete("monster")
+					lore.on_enemy_defeated(enemy)
 			else:
 				audio.play_at("enemy_hit", epos)
-			player.attack_cd = 0.45
+			player.attack_cd = float(it.get("cd", 0.45))
 			player.swing_t = 0.3
 	elif mouse_down and tg.has("block") and player.mode != "climb":
 		var hit: Dictionary = tg["block"]
@@ -2464,6 +2657,9 @@ func _update_interaction(dt: float) -> void:
 			var time: float = break_time.get(b, 0.6)
 			if has_pick and pick_time.has(b):
 				time = pick_time[b][tier - 1]
+			var axe: int = it.get("axe", 0)
+			if axe > 0 and axe_time.has(b):
+				time = axe_time[b][axe - 1]
 			_break_progress += dt / time
 			if player.swing_t <= 0.0:
 				player.swing_t = 0.3
@@ -2491,6 +2687,11 @@ func _update_interaction(dt: float) -> void:
 					toast("Smelt iron ore with coal at a furnace (8 stone, at a workbench)")
 				if b == World.STONE and not has_pick and count("spick") == 0:
 					toast("Tip: a Stone Pick breaks stone much faster")
+				if b == World.LOG and axe > 0:
+					_fell_tree(bp)
+				elif b == World.LOG and count("waxe") + count("saxe") + count("iaxe") == 0 and not done.has("axe") and not _axe_hint:
+					_axe_hint = true
+					toast("Tip: an axe (3 planks, 2 sticks) chops wood fast and fells whole trees")
 				_break_progress = 0.0
 				_break_key = Vector3i(-1, -1, -1)
 				breaking = false
@@ -2604,6 +2805,7 @@ func save_data() -> Dictionary:
 		"map": map.to_save(),
 		"time_of_day": atmos.time_of_day,
 		"lore": lore.to_save(),
+		"realm": realm.to_save(),
 	}
 
 
@@ -2681,6 +2883,7 @@ func apply_save(d: Dictionary) -> void:
 	done.clear()
 	for id in d.get("done", []):
 		done[id] = true
+	realm.from_save(d.get("realm", {}))
 	tracked = clampi(d.get("tracked", 0), 0, quests.size() - 1)
 	caches_found = d.get("caches_found", 0)
 	ruins_found = d.get("ruins_found", 0)
