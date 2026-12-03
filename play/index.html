@@ -92,7 +92,7 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-<meta name="theme-color" content="#2b3a2f"><style>html,body{background:#2b3a2f;overscroll-behavior:none;touch-action:none}</style><script>(function(){var done=false;function go(){if(done||!matchMedia('(pointer: coarse)').matches)return;done=true;var d=document.documentElement,r=d.requestFullscreen||d.webkitRequestFullscreen;if(r){try{var p=r.call(d,{navigationUI:'hide'});if(p&&p.then)p.then(function(){if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(function(){})}).catch(function(){})}catch(e){}}}addEventListener('touchend',go,{passive:true});})();</script>
+<meta name="theme-color" content="#2b3a2f"><style>html,body{background:#2b3a2f;overscroll-behavior:none;touch-action:none}</style><script>(function(){var done=false;var tv=/tizen|smart-tv|smarttv|web0s|webos|hbbtv|netcast|bravia|crkey/i.test(navigator.userAgent)||/[?&]tv/.test(location.search);function go(){if(done||!(tv||matchMedia('(pointer: coarse)').matches))return;done=true;var d=document.documentElement,r=d.requestFullscreen||d.webkitRequestFullscreen;if(r){try{var p=r.call(d,{navigationUI:'hide'});if(p&&p.then)p.then(function(){if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(function(){})}).catch(function(){})}catch(e){}}}addEventListener('touchend',go,{passive:true});if(tv){addEventListener('keydown',go);addEventListener('click',go);}})();</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2578136,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2578888,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

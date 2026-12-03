@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV check</title>
+<meta name="theme-color" content="#18201b">
+<link rel="icon" href="play/index.icon.png">
+<style>
+  html, body { margin: 0; background: #18201b; color: #eef1ea; font: 1.5vw/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 3vw 4vw; }
+  h1 { font-size: 3vw; margin: 0 0 8px; }
+  .tag { color: #b4bdb2; margin: 0 0 28px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 24px; }
+  .card { flex: 1 1 40%; background: #222c25; border: 2px solid #34413a; border-radius: 16px; padding: 1.4vw 2vw; }
+  h2 { font-size: 1.8vw; margin: 0 0 12px; color: #f0b84b; }
+  .row { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid #34413a; }
+  .row:last-child { border-bottom: 0; }
+  .ok { color: #8fdc7a; font-weight: 700; } .bad { color: #ff8a7a; font-weight: 700; } .dim { color: #b4bdb2; }
+  #pad { font-size: 1.8vw; font-weight: 700; margin: 6px 0 12px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .b { min-width: 64px; padding: 6px 10px; border-radius: 10px; background: #3a423c; text-align: center; font-size: 1.2vw; }
+  .b.on { background: #f0b84b; color: #2a2208; }
+  .stick { display: inline-block; width: 120px; height: 120px; border-radius: 50%; background: #3a423c; position: relative; margin: 12px 18px 0 0; }
+  .dot { position: absolute; width: 28px; height: 28px; border-radius: 50%; background: #f0b84b; left: 46px; top: 46px; }
+  a.go { display: inline-block; margin-top: 2vw; background: #f0b84b; color: #2a2208; text-decoration: none; font-weight: 800; font-size: 2.2vw; padding: 1.2vw 3vw; border-radius: 16px; }
+  a.go:focus { outline: 6px solid #eef1ea; outline-offset: 4px; }
+  #ua { font-size: 1vw; color: #b4bdb2; word-break: break-all; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Adventure Plus on a TV</h1>
+  <p class="tag">This page checks that your TV's browser can run the game and sees your controller. It is small and loads fast.</p>
+  <div class="grid">
+    <div class="card">
+      <h2>1. Can the browser run it?</h2>
+      <div class="row"><span>3D graphics (WebGL 2)</span><span id="gl">…</span></div>
+      <div class="row"><span>Game code (WebAssembly)</span><span id="wasm">…</span></div>
+      <div class="row"><span>Saving (browser storage)</span><span id="idb">…</span></div>
+      <div class="row"><span>Controllers (Gamepad API)</span><span id="gp">…</span></div>
+    </div>
+    <div class="card">
+      <h2>2. Press any button on your controller</h2>
+      <div id="pad" class="dim">No controller yet. Press a button.</div>
+      <div class="btns" id="btns"></div>
+      <div><span class="stick"><span class="dot" id="ls"></span></span><span class="stick"><span class="dot" id="rs"></span></span></div>
+    </div>
+  </div>
+  <a class="go" id="go" href="play/?tv">Start the game ▶</a>
+  <div id="ua"></div>
+</main>
+<script>
+(function () {
+  function set(id, ok, text) { var e = document.getElementById(id); e.className = ok ? 'ok' : 'bad'; e.textContent = text || (ok ? 'Yes' : 'No'); }
+  var gl = null;
+  try { gl = document.createElement('canvas').getContext('webgl2'); } catch (e) {}
+  set('gl', !!gl);
+  set('wasm', typeof WebAssembly === 'object');
+  set('idb', !!window.indexedDB);
+  set('gp', !!navigator.getGamepads);
+  document.getElementById('ua').textContent = navigator.userAgent;
+  var go = document.getElementById('go');
+  try { go.focus({ preventScroll: true }); } catch (e) {}
+  var names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', 'Up', 'Down', 'Left', 'Right', 'Home'];
+  var built = 0, startDown = false;
+  function tick() {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    var p = null;
+    for (var i = 0; i < pads.length; i++) { if (pads[i]) { p = pads[i]; break; } }
+    var label = document.getElementById('pad'), box = document.getElementById('btns');
+    if (p) {
+      label.className = 'ok';
+      label.textContent = 'Found: ' + p.id + (p.mapping === 'standard' ? '' : '  (non-standard layout)');
+      if (built !== p.buttons.length) {
+        box.innerHTML = '';
+        for (var j = 0; j < p.buttons.length; j++) { var d = document.createElement('span'); d.className = 'b'; d.textContent = names[j] || ('#' + j); box.appendChild(d); }
+        built = p.buttons.length;
+      }
+      for (var k = 0; k < p.buttons.length; k++) { box.children[k].className = p.buttons[k].pressed ? 'b on' : 'b'; }
+      var a = p.axes;
+      if (a.length >= 2) { var ls = document.getElementById('ls'); ls.style.left = (46 + a[0] * 46) + 'px'; ls.style.top = (46 + a[1] * 46) + 'px'; }
+      if (a.length >= 4) { var rs = document.getElementById('rs'); rs.style.left = (46 + a[2] * 46) + 'px'; rs.style.top = (46 + a[3] * 46) + 'px'; }
+      // A or Menu starts the game.
+      var down = (p.buttons[0] && p.buttons[0].pressed) || (p.buttons[9] && p.buttons[9].pressed);
+      if (down && !startDown && built) { startDown = true; setTimeout(function () { location.href = go.href; }, 400); }
+    }
+    (window.requestAnimationFrame || function (f) { setTimeout(f, 33); })(tick);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
