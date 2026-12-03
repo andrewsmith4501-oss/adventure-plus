@@ -48,6 +48,30 @@ var _nav_t := 0.0
 var last_button_ms := -100000
 
 
+## True in the web browser of a smart TV (Samsung, LG and others), or when
+## the page address ends in ?tv. A TV has a controller and a remote but no
+## mouse or keyboard, a big screen seen from the sofa, and a small chip.
+static var _tv := -1
+
+static func is_tv() -> bool:
+	if _tv == -1:
+		_tv = 0
+		if OS.has_feature("web"):
+			var ua = JavaScriptBridge.eval("navigator.userAgent + ' ' + location.search", true)
+			if typeof(ua) == TYPE_STRING and tv_agent(ua):
+				_tv = 1
+	return _tv == 1
+
+
+## True if a browser's user agent (or page address) says it is a TV.
+static func tv_agent(ua: String) -> bool:
+	var u := ua.to_lower()
+	for k in ["tizen", "smart-tv", "smarttv", "web0s", "webos", "hbbtv", "netcast", "bravia", "crkey", "?tv", "&tv"]:
+		if u.contains(k):
+			return true
+	return false
+
+
 static func style_of(joy_name: String) -> String:
 	var n := joy_name.to_lower()
 	if n.contains("xbox") or n.contains("xinput"):
@@ -201,7 +225,8 @@ func _input(event: InputEvent) -> void:
 		# the menus' own focus moving.
 		if _screen_open("inv") or _screen_open("map") or _screen_open("journal"):
 			get_viewport().set_input_as_handled()
-	elif enabled:
+	elif enabled and not is_tv():
+		# (On a TV the remote's keys and pointer keep the controller prompts.)
 		if event is InputEventKey and event.pressed:
 			set_enabled(false)
 		elif event is InputEventScreenTouch:
