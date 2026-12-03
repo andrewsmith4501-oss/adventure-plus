@@ -462,6 +462,9 @@ func _ready() -> void:
 		win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 		win.content_scale_size = Vector2i(1280, 720)
+	if GamepadControls.is_tv():
+		# A TV is played with a controller: show its buttons from the start.
+		pad.set_enabled.call_deferred(true)
 	_load_settings()
 
 	_make_beacon()
@@ -2288,7 +2291,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				choice_move(1)
 			return
-		if OS.has_feature("web") and mb.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not touch.enabled:
+		if OS.has_feature("web") and mb.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not touch.enabled and not GamepadControls.is_tv():
 			# The browser did not lock the mouse yet: this click does it.
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
@@ -2544,7 +2547,9 @@ func set_graphics(level: String) -> void:
 	var forward := Atmosphere.renderer_is_forward()
 	vp.msaa_3d = Viewport.MSAA_DISABLED if phone or forward else Viewport.MSAA_2X
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if forward and not phone else Viewport.SCREEN_SPACE_AA_DISABLED
-	vp.scaling_3d_scale = 0.8 if phone else 1.0
+	# A TV draws a big screen with a phone-sized chip: draw the world at
+	# two thirds of the screen size there and let the TV scale it up.
+	vp.scaling_3d_scale = (0.67 if GamepadControls.is_tv() else 0.8) if phone else 1.0
 	_low_fx = phone
 	fx.full = not phone
 	hud.set_graphics_label(level)
@@ -2564,7 +2569,7 @@ func next_graphics() -> String:
 
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
-	var level := "phone" if TouchControls.is_phone() else Atmosphere.best_level()
+	var level := "phone" if TouchControls.is_phone() or GamepadControls.is_tv() else Atmosphere.best_level()
 	if save_path != "" and cf.load(_settings_path()) == OK:
 		level = cf.get_value("video", "graphics", level)
 	set_graphics(level)
